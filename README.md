@@ -2,7 +2,7 @@
 
 A self-contained, single-file interactive atlas for drive and motor engineering: power circuits, modulation,
 motor physics, encoder and tuning behaviour, functional safety, communications, motor failure, and now
-**cables, motor wiring and drive-family comparisons**.
+**cables, motor wiring, drive-family comparisons, PID controllers and LTC neural networks**.
 
 Open `NORD-motor-and-drive-explorer.html` in any modern browser. No build step, no server, no dependencies.
 Everything — styles, SVG scenes, models, embedded reference documents — lives in the one file, including the product photographs.
@@ -176,6 +176,41 @@ The comparison is an independent educational reference, not manufacturer endorse
 
 The earlier comparison screenshot in `docs/drive-comparison-preview.jpg` predates the current layout.
 
+## PID controllers and LTC neural networks
+
+Two lessons sit alongside **Control loop** in the **Control** topic:
+
+```
+NORD-motor-and-drive-explorer.html#pid-controllers
+NORD-motor-and-drive-explorer.html#ltc-neural-networks
+```
+
+- **PID controllers** — adjustable proportional, integral and filtered derivative gains; setpoint
+  tracking, load rejection at 5 s, and saturation recovery after the demand falls at 6 s. The drawing
+  connects demand, controller, output limit and plant feedback. Traces distinguish requested and
+  applied effort, while bars show each correction at the cursor. Derivative acts on the measurement
+  to avoid a setpoint kick. Conditional integration can be switched off to expose integral windup.
+- **LTC neural networks** — one illustrative continuous-time neuron with adjustable reversal level
+  A, baseline time constant τ, gate strength, input and recurrent coupling. Step, pulse and
+  state-dependent gate modes link the neuron state, frozen-gate target, gate and effective response
+  time. Positive and negative A demonstrate the state interval, starting at zero.
+
+Both lessons use the standard Play/Pause, Replay and scrub transport over a 12 s event and have a
+Reset button. Explanations, equations, experiments and primary references remain visible below the
+model without opening More detail. On narrow screens the diagrams can scroll horizontally while the
+controls and explanations reflow. The complete atlas remains offline and dependency-free.
+
+The PID plant is normalised, not identified from a NORD motor; its gains are not NORD parameter
+values. The LTC cell has fixed, hand-configured weights and is not a trained neural controller.
+The guide explains bounded state versus whole-system stability, solver and memory costs, long-history
+training limitations, and how related CfC models reduce the repeated-solver cost. It distinguishes
+PID regulation from potential learned prediction or estimation tasks without implying NORD includes
+an LTC feature or presenting the two demos as a performance contest.
+
+Sources: MathWorks' PID and anti-windup documentation, Hasani et al.'s original LTC paper (equation 1,
+§4 and §8), their CfC paper, and Vaswani et al. on recurrence and training parallelism. Links appear
+next to the explanations. Added 16 November 2026.
+
 ## Using the atlas
 
 - `Home` returns to the interactive power circuit.
@@ -208,6 +243,9 @@ all 180 NORD/rival pairings and embedded photographs, and parse the executable J
 checks cover POSICON versus G120C, standard versus selected STO provision, regenerative suffixes,
 separate regenerative hardware, IMC firmware, and safe-speed monitoring independently of STO.
 Unknown capabilities cannot produce a directional advantage.
+
+The control-model checks cover actuator limits, derivative-on-measurement, load-error recovery,
+anti-windup, LTC numerical convergence, state/time-constant bounds and lesson navigation.
 
 The current comparison uses stacked feature rows on narrow screens and retains the full table inside
 an expandable horizontal-scrolling region. Browser rendering could not be checked for the 13 November
