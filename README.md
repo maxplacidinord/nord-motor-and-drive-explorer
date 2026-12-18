@@ -211,6 +211,21 @@ Sources: MathWorks' PID and anti-windup documentation, Hasani et al.'s original 
 §4 and §8), their CfC paper, and Vaswani et al. on recurrence and training parallelism. Links appear
 next to the explanations. Added 16 November 2026.
 
+## Motor insulation, winding resistance and earth-fault testing
+
+Chapter 49, **Motor testing**, sits under the **Motor & load** topic alongside **Motor failure** (`#motor-failure`) and is deep-linkable at:
+
+```
+NORD-motor-and-drive-explorer.html#motor-testing
+```
+
+It provides an interactive IEC 6-post terminal box and stator insulation bench plus a single-column field guide built around NORD **M7000** and **B 1000 / B 1091** testing rules:
+
+- **Real field scenarios** — including the `SK160LP/4 TF SH` commissioning case where a motor read `>999 MΩ` to earth yet tripped the drive on a grounding error because of a `2.75 kΩ` U–W phase-to-phase path and `+32 %` U-phase resistance unbalance (`0.90 Ω` vs `0.68 Ω`).
+- **Standstill heater (`SH`) cold-resistance check** — highlights how a 230 V / 20 W anti-condensation heater (`R = V²/P ≈ 2.65 kΩ`) on `1HE1–1HE2` can mimic a low-kΩ phase-to-phase fault if accidentally bridged, and reiterates that `SH` must never be energised while the motor runs.
+- **Safety interlocks** — warns immediately if `TF` (PTC) thermistor leads are not isolated before applying 250 V–1000 V DC, if star/delta links remain fitted, or if a low-voltage multimeter is used instead of a 500 V / 1000 V DC Megger.
+- **Field isolation & warranty checklist** — photograph as found, inspect for carbon tracking/moisture, confirm sub-ohm coils with a 4-wire milliohmmeter, Megger the supply cable separately, discharge windings to PE afterwards, and preserve warranty before dismantling new motors.
+
 ## Using the atlas
 
 - `Home` returns to the interactive power circuit.
