@@ -12118,289 +12118,389 @@ const mdReading=`<div class="cl-eyebrow">Motor electrical testing · Insulation 
 <p class="cl-sources">Primary references: <a href="https://www.nord.com" target="_blank" rel="noopener">NORD Drivesystems M7000 Motor Catalogue &amp; B 1000 / B 1091 Operating Instructions</a>; IEEE 43 (Recommended Practice for Testing Insulation Resistance of Electric Machinery); IEC 60034-1.</p>
 <div class="cl-next"><button data-jump="43">Where motors fail ↗</button><button data-jump="45">Motor terminal wiring ↗</button><button data-jump="44">Wiring, cables and connectors ↗</button></div>`;
 function mdMountReading(){let panel=$('md-reading');if(!panel){panel=document.createElement('article');panel.id='md-reading';panel.setAttribute('aria-label','Motor insulation and electrical testing guide');document.querySelector('.stage').after(panel);}return panel;}
+function mdTx(x,y,text,color=M,size=13,weight=400,anchor='start',parent=S){
+ return e('text',{x,y,fill:color,'text-anchor':anchor,style:'fill:'+color+';font-size:'+size+'px;font-weight:'+weight},text,parent);
+}
+function mdBox(x,y,w,h,stroke='#2c435a',fill='#122133',rx=14,sw=1.3,dash=''){
+ return e('rect',{x,y,width:w,height:h,rx,fill,stroke,'stroke-width':sw,...(dash?{'stroke-dasharray':dash}:{})});
+}
+function mdBadge(x,y,w,h,label,fg,bg,stroke,size=11,weight=700){
+ e('rect',{x,y,width:w,height:h,rx:h/2,fill:bg,stroke,'stroke-width':1.2});
+ mdTx(x+w/2,y+h/2+4,label,fg,size,weight,'middle');
+}
+function mdHeader(num,title,subtitle){
+ mdTx(42,42,title,'#edf4fa',22,600);
+ mdTx(42,67,subtitle,M,13.5,400);
+ mdBadge(926,24,132,28,'CONCEPT '+num+' OF 4',L,'#1b2e24','#4d6d43',11,700);
+}
 function mdDrawInsulationLayers(c){
  const m=mdBarrierModel(c);
- let s='';
- s+='<text x="34" y="42" fill="#b7f568" font-size="11" font-weight="600" letter-spacing="1.4">1 · STATOR INSULATION ARCHITECTURE (CROSS-SECTION &amp; TERMINAL BOARD)</text>';
- s+='<text x="34" y="61" fill="#9fb4c8" font-size="12">Four physical barriers separate copper turns, phases, and earthed iron — each fails differently.</text>';
- // Left: Stator Slot Cross-Section
- s+='<rect x="34" y="78" width="440" height="376" rx="12" fill="#101f30" stroke="#294056"/>';
- s+='<text x="52" y="100" fill="#d9eaf7" font-size="12" font-weight="650">Stator Slot Cross-Section (Iron Core = PE Earth)</text>';
- // Laminated steel teeth (U-shaped slot)
- s+='<path d="M90,122 L152,122 L152,374 L356,374 L356,122 L418,122 L418,412 L90,412 Z" fill="#23374b" stroke="#53728f" stroke-width="1.5"/>';
- s+='<text x="254" y="398" text-anchor="middle" fill="#9fb4c8" font-size="11" font-weight="600">LAMINATED STATOR CORE (PE EARTH)</text>';
- // Slot liner (Groundwall) - Barrier 1
+ mdHeader(1,'Stator insulation barriers & breakdown stress','Four physical barriers separate copper turns, phases, and earthed iron.');
+ // Left Card: Stator Slot Cross-Section
+ mdBox(42,94,536,516,'#2c435a','#101f30',14,1.3);
+ mdTx(66,126,'Stator slot cross-section','#e8f2fa',17,600);
+ mdTx(66,148,'Barriers 1–3 inside the earthed laminated core',M,12.5,400);
+ mdTx(310,180,'Phase U coil group (enamelled turns)',C[0],12.5,600,'middle');
+ // Laminated U-shaped stator core
+ e('path',{d:'M172,198 L206,198 L206,458 L414,458 L414,198 L448,198 L448,504 L172,504 Z',fill:'#223549',stroke:'#52708c','stroke-width':1.5});
+ mdTx(310,486,'LAMINATED STATOR CORE (PE)','#b8cde0',11,650,'middle');
+ // 1 · Slot liner (Groundwall)
  const gwHot=c.barrier==='groundwall';
- s+='<path d="M160,128 L160,366 L348,366 L348,128" fill="none" stroke="'+(gwHot?'#ff6b6b':'#f2c94c')+'" stroke-width="7" stroke-linejoin="round"/>';
- s+='<text x="78" y="256" fill="'+(gwHot?'#ff8b8b':'#f2c94c')+'" font-size="10.5" font-weight="650">Slot</text><text x="78" y="270" fill="'+(gwHot?'#ff8b8b':'#f2c94c')+'" font-size="10.5" font-weight="650">liner</text>';
- s+='<line x1="112" y1="260" x2="156" y2="260" stroke="'+(gwHot?'#ff6b6b':'#f2c94c')+'" stroke-width="1.4"/>';
- // Upper coil group: Phase U (blue)
- s+='<rect x="172" y="138" width="164" height="92" rx="8" fill="#122b44" stroke="#5ec2ff" stroke-width="1.4"/>';
- for(let r=0;r<3;r++)for(let k=0;k<6;k++){
-  const cx=190+k*25,cy=156+r*26;
-  const enamelHit=c.barrier==='enamel'&&r===1&&(k===2||k===3);
-  s+='<circle cx="'+cx+'" cy="'+cy+'" r="9" fill="#d98245" stroke="'+(enamelHit?'#ff5f6d':'#5ec2ff')+'" stroke-width="'+(enamelHit?2.8:2)+'"/>';
+ const gwCol=gwHot?'#ff6b6b':'#f2c94c';
+ e('path',{d:'M213,204 L213,450 L407,450 L407,204',fill:'none',stroke:gwCol,'stroke-width':6,'stroke-linejoin':'round'});
+ mdTx(64,322,'1 · Slot liner',gwCol,12.5,650);
+ mdTx(64,340,'Phase → PE',M,11,400);
+ line(148,318,210,318,gwCol,1.4);
+ // Upper coil group (Phase U) — 2 rows x 5 turns
+ mdBox(224,214,172,94,C[0],'#102840',8,1.4);
+ for(let row=0;row<2;row++)for(let col=0;col<5;col++){
+  const cx=246+col*32,cy=241+row*40;
+  const hit=c.barrier==='enamel'&&row===0&&(col===2||col===3);
+  circle(cx,cy,10,hit?'#ff5f6d':C[0],'#d88448',hit?2.8:2.2);
  }
- s+='<text x="254" y="131" text-anchor="middle" fill="#79c8ff" font-size="11" font-weight="650">Phase U coil group (enamelled turns)</text>';
- // Phase separator paper - Barrier 2
+ mdTx(462,241,'3 · Enamel',c.barrier==='enamel'?'#ff8b8b':C[0],12.5,650);
+ mdTx(462,259,'Turn-to-turn',M,11,400);
+ line(388,241,456,241,c.barrier==='enamel'?'#ff6b6b':C[0],1.4);
+ // 2 · Phase separator
  const sepHot=c.barrier==='separator';
- s+='<rect x="168" y="242" width="172" height="12" rx="3" fill="'+(sepHot?'#ff5f6d':'#9fe870')+'" opacity="'+(sepHot?'.9':'.85')+'"/>';
- s+='<text x="366" y="244" fill="'+(sepHot?'#ff8b8b':'#9fe870')+'" font-size="10.5" font-weight="650">Phase</text><text x="366" y="258" fill="'+(sepHot?'#ff8b8b':'#9fe870')+'" font-size="10.5" font-weight="650">separator</text>';
- s+='<line x1="342" y1="248" x2="363" y2="248" stroke="'+(sepHot?'#ff6b6b':'#9fe870')+'" stroke-width="1.4"/>';
- // Lower coil group: Phase W (violet)
- s+='<rect x="172" y="264" width="164" height="92" rx="8" fill="#211c3d" stroke="#c5a3ff" stroke-width="1.4"/>';
- for(let r=0;r<3;r++)for(let k=0;k<6;k++){
-  const cx=190+k*25,cy=282+r*26;
-  s+='<circle cx="'+cx+'" cy="'+cy+'" r="9" fill="#d98245" stroke="#c5a3ff" stroke-width="2"/>';
+ const sepCol=sepHot?'#ff5f6d':G;
+ mdBox(220,320,180,14,sepCol,sepCol,4,1);
+ mdTx(462,330,'2 · Separator',sepCol,12.5,650);
+ mdTx(462,348,'Phase U ↔ W',M,11,400);
+ line(402,327,456,327,sepCol,1.4);
+ // Lower coil group (Phase W) — 2 rows x 5 turns
+ mdBox(224,346,172,94,C[2],'#1d1a38',8,1.4);
+ for(let row=0;row<2;row++)for(let col=0;col<5;col++){
+  const cx=246+col*32,cy=373+row*40;
+  circle(cx,cy,10,C[2],'#d88448',2.2);
  }
- s+='<text x="254" y="349" text-anchor="middle" fill="#c5a3ff" font-size="11" font-weight="650">Phase W coil group</text>';
- // Arc / breakdown overlays when appliedV >= withstandV
+ mdTx(64,392,'Phase W',C[2],12.5,600);
+ mdTx(64,410,'coil group',M,11,400);
+ line(132,390,224,390,C[2],1.4);
+ // Fault / status overlays inside left card
+ let statusText='All four barriers intact at '+c.appliedV+' V',statusCol='#8de868',statusBg='#12281c',statusEdge='#3d6b47';
  if(m.flashesOver&&c.barrier==='groundwall'){
-  s+='<path d="M190,334 L160,348 L148,360" fill="none" stroke="#ff5f6d" stroke-width="3.2"/>';
-  s+='<circle cx="160" cy="348" r="7" fill="#ff5f6d" opacity=".45"/>';
-  s+='<text x="254" y="436" text-anchor="middle" fill="#ff8b8b" font-size="11.5" font-weight="700">BREAKDOWN TO CORE (PE) AT '+c.appliedV+' V</text>';
+  path('M246,413 L213,432 L198,446','#ff5f6d',3.2);
+  circle(213,432,7,'#ff5f6d','#ff5f6d',1).setAttribute('opacity','.5');
+  statusText='Breakdown to PE core at '+c.appliedV+' V (≥ '+m.barrier.withstandV+' V)';
+  statusCol='#ff9ca4';statusBg='#2c1419';statusEdge='#ff5f6d';
  }else if(m.flashesOver&&c.barrier==='separator'){
-  s+='<path d="M240,210 L254,248 L244,282" fill="none" stroke="#ff5f6d" stroke-width="3.2"/>';
-  s+='<circle cx="250" cy="248" r="8" fill="#ff5f6d" opacity=".45"/>';
-  s+='<text x="254" y="436" text-anchor="middle" fill="#ff8b8b" font-size="11.5" font-weight="700">PHASE-TO-PHASE LEAKAGE (U ↔ W) AT '+c.appliedV+' V</text>';
+  path('M310,281 L310,327 L310,373','#ff5f6d',3.4);
+  circle(310,327,8,'#ff5f6d','#ff5f6d',1).setAttribute('opacity','.5');
+  statusText='Phase-to-phase leakage U ↔ W at '+c.appliedV+' V (≥ '+m.barrier.withstandV+' V)';
+  statusCol='#ff9ca4';statusBg='#2c1419';statusEdge='#ff5f6d';
  }else if(c.barrier==='enamel'){
-  s+='<path d="M240,182 L265,182" stroke="#ff5f6d" stroke-width="3.2"/>';
-  s+='<text x="254" y="436" text-anchor="middle" fill="#ffc475" font-size="11.5" font-weight="700">TURN-TO-TURN SHORT — DC MEGGER DOES NOT SEE THIS</text>';
- }else if(c.barrier==='healthy'){
-  s+='<text x="254" y="436" text-anchor="middle" fill="#8de868" font-size="11.5" font-weight="650">ALL BARRIERS INTACT AT '+c.appliedV+' V</text>';
- }else if(!m.flashesOver&&c.barrier!=='tracking'){
-  s+='<text x="254" y="436" text-anchor="middle" fill="#ffc475" font-size="11.5" font-weight="650">WEAKENED BARRIER — PASSES AT '+c.appliedV+' V, BREAKS DOWN ≥ '+m.barrier.withstandV+' V</text>';
+  line(310,241,342,241,'#ff5f6d',3.4);
+  statusText='Turn-to-turn short — DC Megger cannot detect this';
+  statusCol='#ffd99b';statusBg='#2b2010';statusEdge='#ffc475';
+ }else if(c.barrier==='tracking'){
+  statusText=m.flashesOver?'Surface tracking flashes across board studs at '+c.appliedV+' V':'Surface tracking weakened (kΩ path even at low voltage)';
+  statusCol='#ff9ca4';statusBg='#2c1419';statusEdge='#ff5f6d';
+ }else if(c.barrier!=='healthy'&&!m.flashesOver){
+  statusText='Weakened barrier — passes at '+c.appliedV+' V, fails ≥ '+m.barrier.withstandV+' V';
+  statusCol='#ffd99b';statusBg='#2b2010';statusEdge='#ffc475';
  }
- // Right Top: Terminal Board (Barrier 4)
- s+='<rect x="494" y="78" width="452" height="174" rx="12" fill="#101f30" stroke="'+(c.barrier==='tracking'?'#ff6b6b':'#294056')+'"/>';
- s+='<text x="512" y="100" fill="#d9eaf7" font-size="12" font-weight="650">Barrier 4 · Terminal Board Surface Creepage</text>';
- const bx=[580,720,860],by1=146,by2=210,bl1=['W2','U2','V2'],bl2=['U1','V1','W1'];
- if(c.barrier==='tracking'){
-  s+='<path d="M580,146 Q650,124 720,146" fill="none" stroke="#ff5f6d" stroke-width="3.5" stroke-dasharray="5 3"/>';
-  s+='<text x="650" y="126" text-anchor="middle" fill="#ff8b8b" font-size="10.5" font-weight="700">Carbon track / moisture (kΩ)</text>';
+ mdBox(66,530,488,56,statusEdge,statusBg,10,1.4);
+ mdTx(310,563,statusText,statusCol,13,600,'middle');
+
+ // Right Top Card: Terminal Board (Barrier 4)
+ const trackHot=c.barrier==='tracking';
+ mdBox(602,94,456,242,trackHot?'#ff6b6b':'#2c435a','#101f30',14,trackHot?1.6:1.3);
+ mdTx(626,126,'4 · Terminal board creepage','#e8f2fa',17,600);
+ mdTx(626,148,'Insulating surface between brass terminal studs',M,12.5,400);
+ mdBox(636,166,388,122,'#24394e','#0b1623',10,1.2);
+ const bx=[706,830,954],by1=198,by2=256,bl1=['W2','U2','V2'],bl2=['U1','V1','W1'];
+ if(trackHot){
+  path('M706,198 Q768,172 830,198','#ff5f6d',3.5,'','6 4');
+  mdBadge(712,168,112,20,'kΩ tracking','#ff9ca4','#36131a','#ff5f6d',10,700);
  }
  for(let i=0;i<3;i++){
-  s+='<circle cx="'+bx[i]+'" cy="'+by1+'" r="14" fill="#172a3d" stroke="#79a3c4" stroke-width="2"/><text x="'+bx[i]+'" y="'+(by1+4)+'" text-anchor="middle" fill="#eef6fc" font-size="11" font-weight="700">'+bl1[i]+'</text>';
-  s+='<circle cx="'+bx[i]+'" cy="'+by2+'" r="14" fill="#172a3d" stroke="#79a3c4" stroke-width="2"/><text x="'+bx[i]+'" y="'+(by2+4)+'" text-anchor="middle" fill="#eef6fc" font-size="11" font-weight="700">'+bl2[i]+'</text>';
+  circle(bx[i],by1,18,'#79a3c4','#172a3d',2);mdTx(bx[i],by1+4,bl1[i],'#eef6fc',12,700,'middle');
+  circle(bx[i],by2,18,'#79a3c4','#172a3d',2);mdTx(bx[i],by2+4,bl2[i],'#eef6fc',12,700,'middle');
  }
- s+='<text x="512" y="242" fill="#9fb4c8" font-size="11">Always isolate terminal-board contamination before condemning internal stator windings.</text>';
- // Right Bottom: Voltage vs Withstand Diagnostic Panel
- s+='<rect x="494" y="268" width="452" height="186" rx="12" fill="#0f1d2c" stroke="'+(m.flashesOver?'#ff5f6d':c.barrier==='healthy'?'#8de868':'#ffc475')+'" stroke-width="1.5"/>';
- s+='<text x="512" y="292" fill="#b7f568" font-size="10.5" font-weight="700" letter-spacing="1">STRESS VOLTAGE VS. BARRIER DETECTION</text>';
- s+='<text x="512" y="316" fill="#edf4fa" font-size="14" font-weight="650">'+maEscape(m.barrier.label)+'</text>';
- // Voltage bar
+ mdTx(626,314,'Lift internal leads off studs to isolate board tracking from coils.',M,12,400);
+
+ // Right Bottom Card: Stress Voltage vs Barrier Detection
+ const vBoxCol=m.flashesOver?'#ff5f6d':c.barrier==='healthy'?'#8de868':'#ffc475';
+ mdBox(602,358,456,252,vBoxCol,'#0f1d2c',14,1.5);
+ mdTx(626,388,'Stress voltage vs. barrier detection','#e8f2fa',17,600);
+ mdTx(626,410,m.barrier.label,L,13.5,600);
  const vPct=Math.min(1,c.appliedV/1000),wPct=Math.min(1,m.barrier.withstandV/1000);
- s+='<rect x="512" y="334" width="416" height="16" rx="8" fill="#0a1420" stroke="#294056"/>';
- s+='<rect x="512" y="334" width="'+(416*vPct).toFixed(1)+'" height="16" rx="8" fill="'+(m.flashesOver?'#ff5f6d':'#5ec2ff')+'"/>';
+ mdBox(626,442,408,18,'#294056','#0a1420',9,1.2);
+ if(vPct>0)e('rect',{x:626,y:442,width:Math.max(12,408*vPct),height:18,rx:9,fill:m.flashesOver?'#ff5f6d':'#5ec2ff'});
+ [0,250,500,750,1000].forEach(v=>{
+  const txX=626+408*(v/1000);
+  mdTx(txX,478,v===1000?'1000 V':String(v),M,11,400,v===0?'start':v===1000?'end':'middle');
+ });
  if(m.barrier.withstandV<=1000){
-  const wx=512+416*wPct;
-  s+='<line x1="'+wx.toFixed(1)+'" y1="328" x2="'+wx.toFixed(1)+'" y2="356" stroke="#ffc475" stroke-width="2"/>';
-  s+='<text x="'+wx.toFixed(1)+'" y="370" text-anchor="middle" fill="#ffc475" font-size="10">Breakdown ~'+m.barrier.withstandV+' V</text>';
+  const wx=626+408*wPct;
+  line(wx,435,wx,466,'#ffc475',2.2);
+  mdTx(Math.min(960,Math.max(670,wx)),431,'Breakdown ~'+m.barrier.withstandV+' V','#ffc475',11,600,'middle');
  }
- s+='<text x="512" y="394" fill="#9fb4c8" font-size="11.5">Applied test / peak voltage: <tspan fill="#eef6fc" font-weight="650">'+c.appliedV+' V</tspan>'+(c.appliedV<100?' (Multimeter — too low to stress insulation)':'')+'</text>';
- s+='<text x="512" y="418" fill="#9fb4c8" font-size="11.5">Confirming test:</text>';
- s+='<text x="512" y="436" fill="#cfe0ee" font-size="11.5" font-weight="600">'+maEscape(m.barrier.test)+'</text>';
- return s;
+ mdBox(626,502,408,86,'#24384d','#0a1420',10,1.2);
+ mdTx(642,524,'CONFIRMING TEST',L,10.5,700);
+ mdTx(642,547,m.barrier.test,'#edf4fa',12.5,600);
+ mdTx(642,570,c.appliedV<100?'Low-voltage DMM (<100 V) cannot stress air or paper gaps.':'Applied voltage: '+c.appliedV+' V DC / peak stress',M,11.5,400);
+
+ $('takeaway').textContent='Each insulation barrier requires a matching test: Phase-to-PE catches slot-liner faults, Phase-to-Phase catches separator faults, and surge / 4-wire resistance catches turn-to-turn shorts.';
+ metrics([
+  ['Active barrier',c.barrier==='healthy'?'All intact':c.barrier==='groundwall'?'Slot liner (PE)':c.barrier==='separator'?'Phase separator':c.barrier==='enamel'?'Turn enamel':'Terminal board'],
+  ['Applied stress',c.appliedV+' V'+(c.appliedV<100?' (DMM)':' DC')],
+  ['Barrier withstand',m.barrier.withstandV>1000?'>2,500 V':'~'+m.barrier.withstandV+' V'],
+  ['DC Megger sees it?',m.missedByDcMegger?'No (needs surge / Ω)':m.flashesOver||m.visibleAtDmm?'Yes · fault detected':'Passes at '+c.appliedV+' V']
+ ]);
 }
 function mdDrawIrPi(c){
  const m=mdIrCurve(c);
  const vCol=m.verdict==='pass'?'#8de868':m.verdict==='warn'||m.verdict==='low-v'?'#ffc475':'#ff5f6d';
- let s='';
- s+='<text x="34" y="42" fill="#b7f568" font-size="11" font-weight="600" letter-spacing="1.4">2 · INSULATION RESISTANCE (IR) &amp; POLARISATION INDEX (PI = R₁₀ / R₁)</text>';
- s+='<text x="34" y="61" fill="#9fb4c8" font-size="12">DC test current = Capacitive (I_C) + Absorption (I_A) + Leakage (I_L). Dry insulation rises over time; damp insulation stays flat.</text>';
- // Left: Equivalent Circuit of DC Megger Test
- s+='<rect x="34" y="78" width="372" height="376" rx="12" fill="#101f30" stroke="#294056"/>';
- s+='<text x="52" y="100" fill="#d9eaf7" font-size="12" font-weight="650">Three Currents During a DC Megger Test</text>';
- // DC source
- s+='<circle cx="88" cy="214" r="24" fill="#0b1623" stroke="#5ec2ff" stroke-width="2"/>';
- s+='<text x="88" y="211" text-anchor="middle" fill="#79c8ff" font-size="11" font-weight="700">'+c.appliedV+' V</text>';
- s+='<text x="88" y="224" text-anchor="middle" fill="#9fb4c8" font-size="9">DC</text>';
- // Bus lines
- s+='<path d="M88,190 L88,136 L340,136 M88,238 L88,292 L340,292" fill="none" stroke="#79a3c4" stroke-width="2"/>';
+ mdHeader(2,'Insulation resistance (IR) & Polarisation Index (PI)','DC test current sums capacitive, absorption and steady leakage currents.');
+ // Left Card: Dielectric Equivalent Circuit
+ mdBox(42,94,430,516,'#2c435a','#101f30',14,1.3);
+ mdTx(66,126,'Three currents in a DC Megger test','#e8f2fa',17,600);
+ mdTx(66,148,'Apparent resistance R(t) = V ÷ (I_C + I_A + I_L)',M,12.5,400);
+ // DC source + rails
+ circle(96,285,28,'#5ec2ff','#0b1623',2);
+ mdTx(96,282,c.appliedV+' V','#79c8ff',12,700,'middle');
+ mdTx(96,298,'DC',M,10,600,'middle');
+ path('M96,257 L96,192 L386,192 M96,313 L96,380 L386,380','#79a3c4',2);
  // Branch 1: Capacitive I_C
- s+='<line x1="164" y1="136" x2="164" y2="196" stroke="#79c8ff" stroke-width="2"/><line x1="150" y1="196" x2="178" y2="196" stroke="#79c8ff" stroke-width="3"/>';
- s+='<line x1="150" y1="208" x2="178" y2="208" stroke="#79c8ff" stroke-width="3"/><line x1="164" y1="208" x2="164" y2="292" stroke="#79c8ff" stroke-width="2"/>';
- s+='<text x="164" y="128" text-anchor="middle" fill="#79c8ff" font-size="10.5" font-weight="650">I_C (sec)</text>';
+ mdTx(198,176,'I_C',C[0],12.5,700,'middle');
+ line(198,192,198,274,C[0],2);line(180,274,216,274,C[0],3.2);
+ line(180,290,216,290,C[0],3.2);line(198,290,198,380,C[0],2);
+ mdTx(198,404,'Geometric',M,11,400,'middle');mdTx(198,420,'decays (s)',M,10.5,400,'middle');
  // Branch 2: Absorption I_A
- s+='<line x1="252" y1="136" x2="252" y2="176" stroke="#9fe870" stroke-width="2"/><rect x="236" y="176" width="32" height="58" rx="4" fill="#0b1623" stroke="#9fe870" stroke-width="2"/><line x1="252" y1="234" x2="252" y2="292" stroke="#9fe870" stroke-width="2"/>';
- s+='<text x="252" y="209" text-anchor="middle" fill="#9fe870" font-size="10">Polar</text>';
- s+='<text x="252" y="128" text-anchor="middle" fill="#9fe870" font-size="10.5" font-weight="650">I_A (min)</text>';
- // Branch 3: Conductive Leakage I_L
- const leakCol=c.irState==='healthy'?'#c5a3ff':c.irState==='damp'?'#ffc475':'#ff5f6d';
- s+='<line x1="340" y1="136" x2="340" y2="176" stroke="'+leakCol+'" stroke-width="'+(c.irState==='carbon'?3.2:2)+'"/><rect x="324" y="176" width="32" height="58" rx="4" fill="#0b1623" stroke="'+leakCol+'" stroke-width="2"/><line x1="340" y1="234" x2="340" y2="292" stroke="'+leakCol+'" stroke-width="'+(c.irState==='carbon'?3.2:2)+'"/>';
- s+='<text x="340" y="209" text-anchor="middle" fill="'+leakCol+'" font-size="10">Leak</text>';
- s+='<text x="340" y="128" text-anchor="middle" fill="'+leakCol+'" font-size="10.5" font-weight="650">I_L (steady)</text>';
- // Readout cards
- s+='<rect x="52" y="314" width="160" height="58" rx="8" fill="#0a1420" stroke="#22364a"/>';
- s+='<text x="64" y="334" fill="#9fb4c8" font-size="10.5">1-min IR (NORD B 1000)</text>';
- s+='<text x="64" y="358" fill="'+vCol+'" font-size="18" font-weight="700">'+mdFormatOhm(m.r1)+'</text>';
- s+='<rect x="224" y="314" width="164" height="58" rx="8" fill="#0a1420" stroke="#22364a"/>';
- s+='<text x="236" y="334" fill="#9fb4c8" font-size="10.5">Polarisation Index (R₁₀/R₁)</text>';
- s+='<text x="236" y="358" fill="'+vCol+'" font-size="18" font-weight="700">'+m.pi.toFixed(2)+'</text>';
- s+='<text x="52" y="396" fill="#cfe0ee" font-size="11">'+(c.appliedV<100?'Low-voltage DMM: cannot qualify insulation.':m.verdict==='pass'?'Dry, healthy insulation (>200 MΩ new, PI ≥ 2.0).':m.verdict==='warn'?'Marginal / damp: PI flattens; dry out and re-test.':'Insulation failure: high steady leakage I_L dominates.')+'</text>';
- s+='<text x="52" y="418" fill="#9fb4c8" font-size="10.5">Always discharge windings to PE after DC testing.</text>';
- // Right: 10-minute IR(t) Plot (log Y axis: 0.1 MΩ to 1000 MΩ)
- s+='<rect x="424" y="78" width="522" height="376" rx="12" fill="#101f30" stroke="#294056"/>';
- s+='<text x="444" y="100" fill="#d9eaf7" font-size="12" font-weight="650">Measured Resistance R(t) over 10 Minutes (Log Scale)</text>';
- const gx=486,gy=122,gw=434,gh=272;
+ mdTx(292,176,'I_A',G,12.5,700,'middle');
+ line(292,192,292,246,G,2);mdBox(274,246,36,74,G,'#0b1623',6,2);line(292,320,292,380,G,2);
+ mdTx(292,287,'Polar',G,11,600,'middle');
+ mdTx(292,404,'Dipole align',M,11,400,'middle');mdTx(292,420,'decays (min)',M,10.5,400,'middle');
+ // Branch 3: Leakage I_L
+ const leakCol=c.irState==='healthy'?C[2]:c.irState==='damp'?'#ffc475':'#ff5f6d';
+ mdTx(386,176,'I_L',leakCol,12.5,700,'middle');
+ line(386,192,386,246,leakCol,c.irState==='carbon'?3.2:2);mdBox(368,246,36,74,leakCol,'#0b1623',6,2);line(386,320,386,380,leakCol,c.irState==='carbon'?3.2:2);
+ mdTx(386,287,'Leak',leakCol,11,600,'middle');
+ mdTx(386,404,'Conduction',M,11,400,'middle');mdTx(386,420,'steady (µA)',M,10.5,400,'middle');
+ // Current Share Bars at 1 min
+ const pt1=m.pts.find(p=>Math.abs(p.t-1)<1e-6);
+ mdBox(66,444,382,144,'#24384d','#0a1420',10,1.2);
+ mdTx(82,468,'CURRENT COMPOSITION AT 1 MINUTE',L,10.5,700);
+ const iMax=Math.max(1,pt1.iTotal);
+ [['I_C capacitive',pt1.iC,C[0]],['I_A absorption',pt1.iA,G],['I_L leakage',pt1.iL,leakCol]].forEach(([lbl,val,col],idx)=>{
+  const y=492+idx*32;
+  mdTx(82,y,lbl,M,11.5,500);
+  mdBox(194,y-11,164,13,'#1c2f42','#101f30',6,1);
+  e('rect',{x:194,y:y-11,width:Math.max(4,164*Math.min(1,val/iMax)),height:13,rx:6,fill:col});
+  mdTx(432,y,val.toFixed(1)+' µA',col,11.5,650,'end');
+ });
+
+ // Right Card: 10-minute Log R(t) Plot
+ mdBox(496,94,562,516,'#2c435a','#101f30',14,1.3);
+ mdTx(520,126,'Resistance R(t) over 10 minutes','#e8f2fa',17,600);
+ mdTx(520,148,'Logarithmic resistance scale · Polarisation Index PI = R₁₀ ÷ R₁',M,12.5,400);
+ const gx=592,gy=184,gw=432,gh=332;
  const yLog=v=>{const lv=Math.log10(maClamp(v,.1,1000));return gy+gh-((lv-(-1))/4)*gh;};
  const xLin=t=>gx+((t-0.5)/9.5)*gw;
+ mdBox(gx,gy,gw,gh,'#2c435a','#0b1623',6,1.2);
  [0.1,1,10,100,1000].forEach(val=>{
   const y=yLog(val);
-  s+='<line x1="'+gx+'" y1="'+y.toFixed(1)+'" x2="'+(gx+gw)+'" y2="'+y.toFixed(1)+'" stroke="#22364a" stroke-dasharray="3 3"/>';
-  s+='<text x="'+(gx-8)+'" y="'+(y+4).toFixed(1)+'" text-anchor="end" fill="#8fa7be" font-size="10">'+(val>=1?val+' MΩ':'100 kΩ')+'</text>';
+  line(gx,y,gx+gw,y,'#213448',1,'','4 4');
+  mdTx(gx-10,y+4,val>=1000?'1 GΩ':val>=1?val+' MΩ':'100 kΩ',M,11,400,'end');
  });
- // 200 MΩ NORD B 1000 new-motor line
  const y200=yLog(200);
- s+='<line x1="'+gx+'" y1="'+y200.toFixed(1)+'" x2="'+(gx+gw)+'" y2="'+y200.toFixed(1)+'" stroke="#8de868" stroke-width="1.2" stroke-dasharray="6 4"/>';
- s+='<text x="'+(gx+gw-4)+'" y="'+(y200-5).toFixed(1)+'" text-anchor="end" fill="#8de868" font-size="10">NORD B 1000 new/repaired (&gt;200 MΩ)</text>';
+ line(gx,y200,gx+gw,y200,'#8de868',1.4,'','7 5');
+ mdTx(gx+gw-10,y200+15,'NORD B 1000 new/repaired > 200 MΩ','#8de868',11,600,'end');
  [1,2,4,6,8,10].forEach(tm=>{
   const x=xLin(tm);
-  s+='<line x1="'+x.toFixed(1)+'" y1="'+gy+'" x2="'+x.toFixed(1)+'" y2="'+(gy+gh)+'" stroke="#1b2d40"/>';
-  s+='<text x="'+x.toFixed(1)+'" y="'+(gy+gh+16)+'" text-anchor="middle" fill="#8fa7be" font-size="10">'+tm+' min</text>';
+  line(x,gy,x,gy+gh,'#1a2c3e',1);
+  mdTx(x,gy+gh+20,tm+' min',M,11,400,'middle');
  });
- const pathD=m.pts.map((p,i)=>(i===0?'M':'L')+xLin(p.t).toFixed(1)+','+yLog(p.rMohm).toFixed(1)).join(' ');
- s+='<path d="'+pathD+'" fill="none" stroke="'+vCol+'" stroke-width="3"/>';
- // Highlight 1 min and 10 min dots
- s+='<circle cx="'+xLin(1).toFixed(1)+'" cy="'+yLog(m.r1).toFixed(1)+'" r="5" fill="'+vCol+'" stroke="#0b1623" stroke-width="1.5"/>';
- s+='<circle cx="'+xLin(10).toFixed(1)+'" cy="'+yLog(m.r10).toFixed(1)+'" r="5" fill="'+vCol+'" stroke="#0b1623" stroke-width="1.5"/>';
- s+='<text x="'+(gx+gw/2)+'" y="432" text-anchor="middle" fill="#9fb4c8" font-size="11">PI = R(10 min) / R(1 min) · Dry ≥ 2.0 · Marginal 1.5–2.0 · Damp/damaged &lt; 1.5</text>';
- return s;
+ let pathD='';
+ m.pts.forEach((p,i)=>{pathD+=(i===0?'M':'L')+xLin(p.t).toFixed(1)+','+yLog(p.rMohm).toFixed(1);});
+ path(pathD,vCol,3.2);
+ const yR1=yLog(m.r1),yR10=yLog(m.r10);
+ circle(xLin(1),yR1,6,vCol,'#0b1623',2.5);
+ circle(xLin(10),yR10,6,vCol,'#0b1623',2.5);
+ mdTx(xLin(1)+6,yR1>gy+40?yR1-24:yR1+24,'R₁ = '+mdFormatOhm(m.r1),vCol,11.5,700,'start');
+ mdTx(xLin(10)-8,yR10>gy+40?yR10-16:yR10+22,'R₁₀ = '+mdFormatOhm(m.r10),vCol,11.5,700,'end');
+ mdTx(gx+gw/2,576,'PI ≥ 2.0 dry  ·  1.5–2.0 marginal  ·  < 1.5 damp or damaged (discharge to PE after testing)',M,11.5,400,'middle');
+
+ $('takeaway').textContent=c.appliedV<100?'A standard 9 V multimeter barely stresses insulation. Use 500 V or 1000 V DC for 60 s (NORD B 1000) and always discharge windings to PE afterwards.':m.verdict==='pass'?'Dry, healthy insulation: capacitive and absorption currents decay so apparent resistance climbs over 10 minutes (PI ≥ 2.0).':m.verdict==='warn'?'Moisture keeps leakage current I_L elevated, pulling down 1-minute IR and flattening the 10-minute PI slope.':'Permanent conductive leakage I_L dominates from the start — drying alone will not restore insulation.';
+ metrics([
+  ['1-min IR (R₁)',mdFormatOhm(m.r1)],
+  ['10-min IR (R₁₀)',mdFormatOhm(m.r10)],
+  ['Polarisation Index',m.pi.toFixed(2)],
+  ['B 1000 verdict',c.appliedV<100?'Low-V DMM':m.verdict==='pass'?'Pass (>200 MΩ)':m.verdict==='warn'?'Damp / dry out':'Fail']
+ ]);
 }
 function mdDrawWindingBalance(c){
  const m=mdWindingModel(c);
  const colStatus=m.spreadPct<=2?'#8de868':m.spreadPct<=5?'#ffc475':'#ff5f6d';
- let s='';
- s+='<text x="34" y="42" fill="#b7f568" font-size="11" font-weight="600" letter-spacing="1.4">3 · WINDING RESISTANCE BALANCE &amp; 4-WIRE KELVIN MEASUREMENT</text>';
- s+='<text x="34" y="61" fill="#9fb4c8" font-size="12">Sub-ohm motor coils need 4-wire Kelvin sensing so probe resistance does not hide shorts or mimic bad joints.</text>';
- // Left: 2-wire vs 4-wire diagram
- s+='<rect x="34" y="78" width="444" height="376" rx="12" fill="#101f30" stroke="#294056"/>';
- s+='<text x="52" y="100" fill="#d9eaf7" font-size="12" font-weight="650">'+(c.wireMode==='kelvin'?'4-Wire Kelvin Milliohmmeter (Accurate < 1 Ω)':'2-Wire Multimeter (Probe Resistance Adds Error)')+'</text>';
- // Motor coil in centre
- s+='<rect x="190" y="196" width="132" height="58" rx="8" fill="#0b1623" stroke="#79c8ff" stroke-width="2"/>';
- s+='<text x="256" y="220" text-anchor="middle" fill="#79c8ff" font-size="12" font-weight="700">Phase U Coil</text>';
- s+='<text x="256" y="239" text-anchor="middle" fill="#cfe0ee" font-size="11">True R = '+m.trueR.U.toFixed(2)+' Ω</text>';
+ mdHeader(3,'Winding resistance balance & 4-wire Kelvin testing','Sub-ohm coils need separate force and sense leads so probe resistance drops out.');
+ // Left Card: 4-wire vs 2-wire schematic
+ mdBox(42,94,494,516,'#2c435a','#101f30',14,1.3);
+ mdTx(66,126,c.wireMode==='kelvin'?'4-wire Kelvin milliohmmeter':'2-wire standard multimeter','#e8f2fa',17,600);
+ mdTx(66,148,c.wireMode==='kelvin'?'Zero-current sense leads isolate the true coil resistance':'Probe & contact resistance adds in series with the coil',M,12.5,400);
+ // Phase U Coil in middle
+ mdBox(218,266,142,64,C[0],'#0b1623',10,2);
+ mdTx(289,293,'Phase U coil',C[0],13,700,'middle');
+ mdTx(289,314,'True R = '+m.trueR.U.toFixed(2)+' Ω','#cfe0ee',11.5,500,'middle');
  if(c.wireMode==='dmm'){
-  // Lead resistors in series
-  s+='<rect x="92" y="212" width="64" height="24" rx="4" fill="#3a2312" stroke="#ffc475"/><text x="124" y="228" text-anchor="middle" fill="#ffd99b" font-size="10">Lead 0.12Ω</text>';
-  s+='<rect x="356" y="212" width="64" height="24" rx="4" fill="#3a2312" stroke="#ffc475"/><text x="388" y="228" text-anchor="middle" fill="#ffd99b" font-size="10">Lead 0.12Ω</text>';
-  s+='<path d="M58,150 L58,224 L92,224 M156,224 L190,224 M322,224 L356,224 M420,224 L450,224 L450,150 L58,150" fill="none" stroke="#ffc475" stroke-width="2"/>';
-  s+='<rect x="194" y="132" width="124" height="34" rx="6" fill="#0b1623" stroke="#ffc475"/><text x="256" y="153" text-anchor="middle" fill="#ffd99b" font-size="11.5" font-weight="700">DMM: '+m.measR.U.toFixed(2)+' Ω</text>';
-  s+='<text x="256" y="302" text-anchor="middle" fill="#ffc475" font-size="11.5">2-wire meter measures R_coil + 2 × R_lead (+0.24 Ω error)</text>';
+  mdBox(102,283,84,28,'#ffc475','#382210',6,1.4);mdTx(144,301,'Lead 0.12 Ω','#ffd99b',11,600,'middle');
+  mdBox(392,283,84,28,'#ffc475','#382210',6,1.4);mdTx(434,301,'Lead 0.12 Ω','#ffd99b',11,600,'middle');
+  path('M74,202 L74,297 L102,297 M186,297 L218,297 M360,297 L392,297 M476,297 L504,297 L504,202 L74,202','#ffc475',2.2);
+  mdBox(210,184,158,36,'#ffc475','#0b1623',8,1.6);
+  mdTx(289,207,'DMM reads: '+m.measR.U.toFixed(2)+' Ω','#ffd99b',12.5,700,'middle');
+  mdTx(289,368,'Series lead error (+0.24 Ω) inflates reading & hides true % spread','#ffc475',11.5,500,'middle');
  }else{
-  // Force I+ / I- outer loop + Sense V+ / V- inner loop
-  s+='<path d="M74,142 L74,225 L190,225 M322,225 L438,225 L438,142 L74,142" fill="none" stroke="#79c8ff" stroke-width="2.2"/>';
-  s+='<path d="M190,225 L190,298 L322,298 L322,225" fill="none" stroke="#8de868" stroke-width="2" stroke-dasharray="5 3"/>';
-  s+='<rect x="194" y="124" width="124" height="34" rx="6" fill="#0b1623" stroke="#79c8ff"/><text x="256" y="145" text-anchor="middle" fill="#79c8ff" font-size="11" font-weight="700">Force I+ / I−</text>';
-  s+='<rect x="194" y="280" width="124" height="34" rx="6" fill="#0b1623" stroke="#8de868"/><text x="256" y="301" text-anchor="middle" fill="#8de868" font-size="11" font-weight="700">Sense V: '+m.measR.U.toFixed(2)+' Ω</text>';
-  s+='<text x="256" y="344" text-anchor="middle" fill="#8de868" font-size="11.5">Sense leads draw ~0 A → lead resistance drops out completely</text>';
+  path('M82,196 L82,298 L218,298 M360,298 L496,298 L496,196 L82,196',C[0],2.2);
+  path('M218,298 L218,386 L360,386 L360,298',G,2,'','6 4');
+  mdBox(210,178,158,36,C[0],'#0b1623',8,1.6);mdTx(289,201,'Force I+ / I−',C[0],12.5,700,'middle');
+  mdBox(210,368,158,36,G,'#0b1623',8,1.6);mdTx(289,391,'Sense V: '+m.measR.U.toFixed(2)+' Ω',G,12.5,700,'middle');
+  mdTx(289,426,'Sense path draws ~0 A → probe resistance disappears completely',G,11.5,500,'middle');
  }
- s+='<rect x="52" y="366" width="408" height="72" rx="8" fill="#0a1420" stroke="#22364a"/>';
- s+='<text x="66" y="388" fill="#b7f568" font-size="10.5" font-weight="700">INTERPRETING SINGLE-PHASE DEVIATION</text>';
- s+='<text x="66" y="408" fill="#cfe0ee" font-size="11">• Higher Ω on one phase (+ΔR): loose/burnt lug, bad crimp, broken strand.</text>';
- s+='<text x="66" y="426" fill="#cfe0ee" font-size="11">• Lower Ω on one phase (−ΔR): turn-to-turn short bypassing copper turns.</text>';
- // Right: 3-Phase Balance Bar Chart + Symmetric Leak Proof
- s+='<rect x="494" y="78" width="452" height="376" rx="12" fill="#101f30" stroke="#294056"/>';
- s+='<text x="512" y="100" fill="#d9eaf7" font-size="12" font-weight="650">Measured Phase Resistances (U1–U2, V1–V2, W1–W2)</text>';
- const phases=[['Phase U',m.measR.U,'#79c8ff'],['Phase V',m.measR.V,'#9fe870'],['Phase W',m.measR.W,'#c5a3ff']];
- phases.forEach(([nm,val,col],idx)=>{
-  const y=132+idx*54,w=Math.min(280,(val/1.5)*280);
-  s+='<text x="512" y="'+(y+16)+'" fill="#cfe0ee" font-size="12" font-weight="600">'+nm+'</text>';
-  s+='<rect x="586" y="'+y+'" width="280" height="24" rx="5" fill="#0a1420" stroke="#22364a"/>';
-  s+='<rect x="586" y="'+y+'" width="'+w.toFixed(1)+'" height="24" rx="5" fill="'+col+'" opacity=".85"/>';
-  s+='<text x="876" y="'+(y+17)+'" fill="#eef6fc" font-size="12" font-weight="700">'+val.toFixed(2)+' Ω</text>';
+ mdBox(66,450,446,136,'#24384d','#0a1420',10,1.2);
+ mdTx(84,476,'INTERPRETING SINGLE-PHASE DEVIATION',L,10.5,700);
+ mdTx(84,504,'• Higher Ω on one phase (+ΔR): loose/burnt lug, crimp or broken strand.','#cfe0ee',12,400);
+ mdTx(84,530,'• Lower Ω on one phase (−ΔR): turn-to-turn short bypassing copper.','#cfe0ee',12,400);
+ mdTx(84,556,'• Healthy tolerance: phase-to-phase spread ≤ 2 % across balanced coils.',M,11.5,400);
+
+ // Right Card: 3-Phase Balance Bar Chart + Diagnostic Card
+ mdBox(560,94,498,516,'#2c435a','#101f30',14,1.3);
+ mdTx(584,126,'Measured phase resistances','#e8f2fa',17,600);
+ mdTx(584,148,'U1–U2, V1–V2, W1–W2 (star/delta links removed)',M,12.5,400);
+ const nomX=662+(m.rNom/1.5)*274;
+ line(nomX,176,nomX,362,'#526c84',1.2,'','5 4');
+ mdTx(nomX,172,'Nom 0.68 Ω',M,10.5,500,'middle');
+ [['Phase U',m.measR.U,C[0]],['Phase V',m.measR.V,G],['Phase W',m.measR.W,C[2]]].forEach(([nm,val,col],idx)=>{
+  const y=190+idx*58,w=Math.min(274,(val/1.5)*274);
+  mdTx(584,y+18,nm,'#dcebf7',13,600);
+  mdBox(662,y,274,26,'#22364a','#0a1420',6,1.1);
+  e('rect',{x:662,y,width:Math.max(6,w),height:26,rx:6,fill:col,opacity:'.88'});
+  mdTx(1032,y+18,val.toFixed(2)+' Ω','#eef6fc',14,700,'end');
  });
- s+='<rect x="512" y="304" width="416" height="132" rx="8" fill="#0a1420" stroke="'+colStatus+'" stroke-width="1.3"/>';
- s+='<text x="526" y="326" fill="'+colStatus+'" font-size="12" font-weight="700">Measured spread: '+m.spreadPct.toFixed(1)+'% (True coil spread: '+m.trueSpreadPct.toFixed(1)+'%)</text>';
+ mdBox(584,388,450,198,colStatus,'#0a1420',10,1.4);
+ mdTx(604,418,'Measured spread: '+m.spreadPct.toFixed(1)+'%  (True coil: '+m.trueSpreadPct.toFixed(1)+'%)',colStatus,13.5,700);
  if(c.coilFault==='pp-leak'){
-  s+='<text x="526" y="350" fill="#ff9ca4" font-size="11.5" font-weight="650">Phase-to-phase leakage path active (2.75 kΩ between U &amp; W):</text>';
-  s+='<text x="526" y="370" fill="#cfe0ee" font-size="11">• U2–W1 reads '+(m.u2w1/1000).toFixed(2)+' kΩ &nbsp;·&nbsp; W2–U1 reads '+(m.w2u1/1000).toFixed(2)+' kΩ</text>';
-  s+='<text x="526" y="390" fill="#9fb4c8" font-size="11">Because coil resistance (&lt;1 Ω) is tiny next to 2,750 Ω, a single leakage</text>';
-  s+='<text x="526" y="406" fill="#9fb4c8" font-size="11">path between U and W reads identically from either terminal end.</text>';
+  mdTx(604,446,'Symmetric phase-to-phase leak (2.75 kΩ between U & W):','#ff9ca4',12.5,600);
+  // Mini U <-> W bridge graphic
+  mdBox(608,466,86,32,C[0],'#122336',6,1.4);mdTx(651,486,'U: 0.68 Ω',C[0],11,650,'middle');
+  mdBox(920,466,86,32,C[2],'#1d1a38',6,1.4);mdTx(963,486,'W: 0.68 Ω',C[2],11,650,'middle');
+  path('M694,482 L920,482','#ff5f6d',2.4,'','6 4');
+  mdBadge(748,469,118,24,'Leak: 2.75 kΩ','#ff9ca4','#36131a','#ff5f6d',11,700);
+  mdTx(604,528,'• U2–W1 = '+(m.u2w1/1000).toFixed(2)+' kΩ   ·   W2–U1 = '+(m.w2u1/1000).toFixed(2)+' kΩ','#cfe0ee',12,600);
+  mdTx(604,554,'Sub-ohm coils are negligible beside 2,750 Ω, so both ends read alike.',M,11.5,400);
  }else{
-  s+='<text x="526" y="352" fill="#cfe0ee" font-size="11.5">'+(m.trueSpreadPct<=2?'Healthy balance (≤ 2% tolerance across three identical windings).':c.coilFault==='high-joint'?'Elevated resistance on U points to a poor lug, crimp or damaged strand.':'Reduced resistance on U indicates shorted turns within phase U.')+'</text>';
-  s+='<text x="526" y="378" fill="#9fb4c8" font-size="11">'+(c.wireMode==='dmm'?'Notice how +0.24 Ω of DMM lead error masks the true percentage spread!':'4-wire Kelvin sensing isolates the true winding spread accurately.')+'</text>';
+  const msg=m.trueSpreadPct<=2?'All three windings match within the ≤ 2 % healthy tolerance.':c.coilFault==='high-joint'?'Elevated U resistance points to a loose/burnt lug or damaged strand.':'Lower U resistance points to shorted turns inside phase U.';
+  mdTx(604,452,msg,'#cfe0ee',12.5,500);
+  mdTx(604,486,c.wireMode==='dmm'?'Note: +0.24 Ω of 2-wire DMM lead resistance masks the true % unbalance.':'4-wire Kelvin eliminates lead resistance to reveal the true % spread.',M,12,400);
+  mdTx(604,522,'Remove all terminal links before measuring individual coils.',M,11.5,400);
  }
- return s;
+
+ $('takeaway').textContent=c.coilFault==='pp-leak'?'Because motor coils are under 1 Ω, a single kΩ phase-to-phase leak reads identically from either terminal end (U2–W1 and W2–U1).':'Always use a 4-wire Kelvin milliohmmeter below 1 Ω — standard 2-wire multimeter leads add fixed series resistance that distorts percentage unbalance.';
+ metrics([
+  ['Measurement mode',c.wireMode==='kelvin'?'4-wire Kelvin':'2-wire DMM'],
+  ['Phase U / V / W',m.measR.U.toFixed(2)+' / '+m.measR.V.toFixed(2)+' / '+m.measR.W.toFixed(2)+' Ω'],
+  ['Measured spread',m.spreadPct.toFixed(1)+'%'],
+  ['True coil spread',m.trueSpreadPct.toFixed(1)+'%']
+ ]);
 }
 function mdDrawDriveEarth(c){
  const m=mdEarthSafetyModel(c);
- let s='';
- s+='<text x="34" y="42" fill="#b7f568" font-size="11" font-weight="600" letter-spacing="1.4">4 · VFD EARTH-FAULT DETECTION &amp; AUXILIARY CIRCUIT ISOLATION (TF / SH)</text>';
- s+='<text x="34" y="61" fill="#9fb4c8" font-size="12">Follow zero-sequence current (I_U + I_V + I_W) from inverter to motor — and protect TF &amp; SH during Megger testing.</text>';
- // Left: VFD + CT Summing Core
- s+='<rect x="34" y="80" width="218" height="224" rx="12" fill="#101f30" stroke="'+(m.tripsEarth?'#ff5f6d':'#294056')+'" stroke-width="1.6"/>';
- s+='<text x="50" y="102" fill="#d9eaf7" font-size="12" font-weight="650">Frequency Inverter (VFD)</text>';
- s+='<rect x="50" y="114" width="186" height="44" rx="7" fill="#0b1623" stroke="#294056"/>';
- s+='<text x="143" y="133" text-anchor="middle" fill="#9fb4c8" font-size="10.5">DC Bus ~560–970 V PWM</text>';
- s+='<text x="143" y="149" text-anchor="middle" fill="'+(m.tripsEarth?'#ff7a7a':'#8de868')+'" font-size="11" font-weight="700">'+(m.tripsEarth?'TRIP: EARTH / SHORT':'NORMAL: ΣI = 0')+'</text>';
+ mdHeader(4,'VFD earth-fault detection & auxiliary isolation (TF / SH)','Follow zero-sequence current (I_U + I_V + I_W) and isolate PTC & heater leads before Meggering.');
+ // Card 1: Frequency Inverter
+ mdBox(42,94,272,320,m.tripsEarth?'#ff5f6d':'#2c435a','#101f30',14,1.5);
+ mdTx(62,126,'Frequency inverter (VFD)','#e8f2fa',16,600);
+ mdBox(62,146,232,54,'#263b50','#0b1623',8,1.2);
+ mdTx(178,168,'DC Bus 560–970 V PWM',M,11.5,400,'middle');
+ mdTx(178,188,m.tripsEarth?'TRIP: EARTH / SHORT':'NORMAL: ΣI = 0',m.tripsEarth?'#ff8b8b':'#8de868',12,700,'middle');
  // Summing CT ring
- s+='<ellipse cx="143" cy="212" rx="64" ry="34" fill="none" stroke="'+(m.zeroSeqFault?'#ff5f6d':m.combinedTrip?'#ffc475':'#8de868')+'" stroke-width="3"/>';
- s+='<text x="143" y="208" text-anchor="middle" fill="#eef6fc" font-size="11" font-weight="700">I_U + I_V + I_W</text>';
- s+='<text x="143" y="224" text-anchor="middle" fill="'+(m.zeroSeqFault?'#ff8b8b':m.combinedTrip?'#ffd99b':'#8de868')+'" font-size="10.5">'+(m.zeroSeqFault?'≠ 0 (returns via PE)':m.combinedTrip?'= 0, but I_peak trips':'= 0 (balanced)')+'</text>';
- s+='<text x="50" y="286" fill="#9fb4c8" font-size="10.5">Disconnected motor IR: <tspan fill="'+(m.motorIrPe<5?'#ff7a7a':'#8de868')+'" font-weight="700">'+mdFormatOhm(m.motorIrPe)+'</tspan></text>';
- // Middle: Motor Cable + PE return
- s+='<rect x="276" y="128" width="236" height="128" rx="10" fill="#0c1826" stroke="#294056"/>';
- s+='<text x="394" y="148" text-anchor="middle" fill="#9fb4c8" font-size="11" font-weight="600">Shielded Motor Cable (U, V, W, PE)</text>';
- s+='<line x1="252" y1="170" x2="534" y2="170" stroke="#79c8ff" stroke-width="2.5"/>';
- s+='<line x1="252" y1="194" x2="534" y2="194" stroke="#9fe870" stroke-width="2.5"/>';
- s+='<line x1="252" y1="218" x2="534" y2="218" stroke="#c5a3ff" stroke-width="2.5"/>';
- s+='<line x1="252" y1="242" x2="534" y2="242" stroke="'+(m.zeroSeqFault?'#ff5f6d':'#f2c94c')+'" stroke-width="'+(m.zeroSeqFault?3.2:2)+'" stroke-dasharray="6 3"/>';
- s+='<text x="394" y="272" text-anchor="middle" fill="'+(m.zeroSeqFault?'#ff8b8b':'#9fb4c8')+'" font-size="10.5">'+(m.zeroSeqFault?'Fault current returns through PE / shield → CT imbalance':'No earth return current on PE')+'</text>';
- if(c.vfdFault==='cable-pe'){
-  s+='<path d="M394,170 L394,242" stroke="#ff5f6d" stroke-width="3.5"/><circle cx="394" cy="206" r="8" fill="#ff5f6d" opacity=".45"/>';
-  s+='<text x="394" y="120" text-anchor="middle" fill="#ff8b8b" font-size="11" font-weight="700">CABLE EARTH FAULT (Motor tests &gt;999 MΩ!)</text>';
- }
- // Right: Motor Terminal Box + Auxiliaries
- s+='<rect x="534" y="80" width="412" height="224" rx="12" fill="#101f30" stroke="#294056"/>';
- s+='<text x="552" y="102" fill="#d9eaf7" font-size="12" font-weight="650">Motor Terminal Box (U/V/W, TF &amp; SH)</text>';
- // Main terminal posts
- s+='<rect x="552" y="116" width="184" height="106" rx="8" fill="#0b1623" stroke="#30495e"/>';
- s+='<text x="644" y="136" text-anchor="middle" fill="#9fb4c8" font-size="10.5">Main Windings '+(c.linksRemoved?'(Links Removed)':'(LINKS FITTED)')+'</text>';
- if(!c.linksRemoved)s+='<line x1="582" y1="158" x2="706" y2="158" stroke="#ff9f43" stroke-width="7" stroke-linecap="round"/>';
- [['W2',582,158],['U2',644,158],['V2',706,158],['U1',582,202],['V1',644,202],['W1',706,202]].forEach(([lb,x,y])=>{
-  s+='<circle cx="'+x+'" cy="'+y+'" r="11" fill="#172a3d" stroke="#79a3c4" stroke-width="1.6"/><text x="'+x+'" y="'+(y+3.5)+'" text-anchor="middle" fill="#eef6fc" font-size="9.5" font-weight="700">'+lb+'</text>';
+ e('ellipse',{cx:178,cy:274,rx:82,ry:42,fill:'none',stroke:m.zeroSeqFault?'#ff5f6d':m.combinedTrip?'#ffc475':'#8de868','stroke-width':3});
+ mdTx(178,270,'I_U + I_V + I_W','#eef6fc',12.5,700,'middle');
+ mdTx(178,290,m.zeroSeqFault?'≠ 0 (returns via PE)':m.combinedTrip?'= 0, peak arc trips':'= 0 (balanced)',m.zeroSeqFault?'#ff8b8b':m.combinedTrip?'#ffd99b':'#8de868',11.5,600,'middle');
+ mdTx(178,366,'Disconnected motor IR to PE:',M,11.5,400,'middle');
+ mdTx(178,388,mdFormatOhm(m.motorIrPe),m.motorIrPe<5?'#ff8b8b':'#8de868',14,700,'middle');
+
+ // Card 2: Shielded Motor Cable
+ mdBox(342,94,232,320,c.vfdFault==='cable-pe'?'#ff5f6d':'#2c435a','#101f30',14,c.vfdFault==='cable-pe'?1.6:1.3);
+ mdTx(458,126,'Motor cable & PE','#e8f2fa',16,600,'middle');
+ mdTx(458,148,'U, V, W + PE / shield',M,12,400,'middle');
+ [[192,C[0],'U'],[230,G,'V'],[268,C[2],'W']].forEach(([y,col,lbl])=>{
+  line(314,y,602,y,col,2.8);
+  mdTx(360,y-7,lbl,col,11,700);
  });
- if(c.vfdFault==='pp-arc'){
-  s+='<path d="M582,158 Q613,136 644,158" fill="none" stroke="#ff5f6d" stroke-width="3"/><text x="644" y="244" text-anchor="middle" fill="#ff8b8b" font-size="10.5" font-weight="700">U–W flashover / combined VFD trip</text>';
- }else if(c.vfdFault==='motor-pe'){
-  s+='<path d="M582,202 L556,238" stroke="#ff5f6d" stroke-width="3"/><text x="644" y="244" text-anchor="middle" fill="#ff8b8b" font-size="10.5" font-weight="700">Stator-to-PE breakdown</text>';
+ line(314,314,602,314,m.zeroSeqFault?'#ff5f6d':'#f2c94c',m.zeroSeqFault?3.4:2.2,'','7 4');
+ mdTx(360,306,'PE',m.zeroSeqFault?'#ff8b8b':'#f2c94c',11,700);
+ if(c.vfdFault==='cable-pe'){
+  line(470,192,470,314,'#ff5f6d',3.5);
+  circle(470,253,8,'#ff5f6d','#ff5f6d',1).setAttribute('opacity','.45');
+  mdBadge(362,340,192,26,'Cable earth fault','#ff9ca4','#36131a','#ff5f6d',11,700);
+  mdTx(458,390,'Motor still reads >999 MΩ!',M,11.5,500,'middle');
+ }else{
+  mdTx(458,366,m.zeroSeqFault?'Fault current returns on PE':'Balanced cable · no PE current',m.zeroSeqFault?'#ff8b8b':M,11.5,500,'middle');
+  mdTx(458,388,'Megger cable independently',M,11,400,'middle');
  }
- // Aux block: TF and SH
+
+ // Card 3: Motor Terminal Box (Windings + TF + SH)
+ mdBox(602,94,456,320,'#2c435a','#101f30',14,1.3);
+ mdTx(624,126,'Motor terminal box (U/V/W, TF & SH)','#e8f2fa',16,600);
+ mdBox(624,148,194,244,'#263b50','#0b1623',10,1.2);
+ mdTx(721,172,c.linksRemoved?'Links removed':'LINKS FITTED',c.linksRemoved?M:'#ffc475',11.5,700,'middle');
+ if(!c.linksRemoved)e('line',{x1:656,y1:216,x2:786,y2:216,stroke:'#ff9f43','stroke-width':7,'stroke-linecap':'round'});
+ if(c.vfdFault==='pp-arc'){
+  path('M656,216 Q688,176 721,216','#ff5f6d',3.2);
+  mdTx(721,346,'U–W flashover / combined trip','#ff8b8b',11.5,650,'middle');
+ }else if(c.vfdFault==='motor-pe'){
+  line(656,294,634,332,'#ff5f6d',3.2);
+  mdTx(721,346,'Stator-to-PE breakdown','#ff8b8b',11.5,650,'middle');
+ }else{
+  mdTx(721,346,'Isolated 6-post board',M,11.5,400,'middle');
+ }
+ [['W2',656,216],['U2',721,216],['V2',786,216],['U1',656,294],['V1',721,294],['W1',786,294]].forEach(([lb,x,y])=>{
+  circle(x,y,14,'#79a3c4','#172a3d',1.8);mdTx(x,y+4,lb,'#eef6fc',10.5,700,'middle');
+ });
+ // TF PTC card
  const tfBad=c.testV>=250&&!c.tfIsolated;
- s+='<rect x="748" y="116" width="182" height="78" rx="8" fill="'+(tfBad?'#3b121a':'#0b1623')+'" stroke="'+(tfBad?'#ff5f6d':c.tfIsolated?'#4c8f56':'#d99b42')+'" stroke-width="1.5"/>';
- s+='<text x="760" y="136" fill="'+(tfBad?'#ff9ca4':'#e6f1fa')+'" font-size="11" font-weight="700">TF · PTC Thermistor</text>';
- s+='<text x="760" y="155" fill="'+(tfBad?'#ffc1c6':'#9fb4c8')+'" font-size="10">'+(c.tfIsolated?'Isolated (safe for Megger)':tfBad?'DANGER: '+c.testV+' V destroys PTC!':'Connected — isolate first')+'</text>';
- s+='<text x="760" y="176" fill="#8fa7be" font-size="9.5">Solid-state sensor in windings</text>';
+ mdBox(832,148,204,114,tfBad?'#ff5f6d':c.tfIsolated?'#4c8f56':'#d99b42',tfBad?'#341219':'#0b1623',10,1.5);
+ mdTx(846,174,'TF · PTC thermistor',tfBad?'#ff9ca4':'#edf4fa',12.5,700);
+ mdTx(846,198,c.tfIsolated?'Isolated (safe)':tfBad?'DANGER: '+c.testV+' V breaks PTC':'Connected — isolate',tfBad?'#ffc1c6':c.tfIsolated?'#8de868':'#ffd99b',11.5,600);
+ mdTx(846,222,'Solid-state winding sensor',M,11,400);
+ mdTx(846,242,'Never apply Megger V',M,10.5,400);
+ // SH Heater card
  const shWarn=c.testV>=500&&!c.shIsolated;
- s+='<rect x="748" y="206" width="182" height="82" rx="8" fill="'+(shWarn?'#33240f':'#0b1623')+'" stroke="'+(shWarn?'#ffc475':c.shIsolated?'#4c8f56':'#d99b42')+'" stroke-width="1.5"/>';
- s+='<text x="760" y="226" fill="'+(shWarn?'#ffd99b':'#e6f1fa')+'" font-size="11" font-weight="700">SH · Heater (1HE1–1HE2)</text>';
- s+='<text x="760" y="245" fill="#9fb4c8" font-size="10">'+c.shV+' V / '+c.shW+' W → R ≈ '+Math.round(m.shOhm)+' Ω</text>';
- s+='<text x="760" y="264" fill="'+(shWarn?'#ffe4b5':'#8fa7be')+'" font-size="9.5">'+(c.shIsolated?'Isolated · Never run with motor':'Connected — isolate before 500V DC')+'</text>';
- // Bottom: Safety & Isolation Interlock Banner
+ mdBox(832,278,204,114,shWarn?'#ffc475':c.shIsolated?'#4c8f56':'#d99b42',shWarn?'#2d2010':'#0b1623',10,1.5);
+ mdTx(846,304,'SH · Heater (1HE1–1HE2)',shWarn?'#ffd99b':'#edf4fa',12.5,700);
+ mdTx(846,328,c.shV+' V / '+c.shW+' W → R ≈ '+Math.round(m.shOhm)+' Ω','#cfe0ee',11.5,600);
+ mdTx(846,350,c.shIsolated?'Isolated · never run with motor':'Connected — isolate first',shWarn?'#ffe4b5':c.shIsolated?'#8de868':'#ffd99b',11,500);
+ mdTx(846,372,'Avoid confusing kΩ bridge',M,10.5,400);
+
+ // Bottom Card: Safety & Isolation Interlock Banner
  const hasStop=m.warnings.some(w=>w.level==='stop');
  const banCol=hasStop?'#ff5f6d':m.warnings.length?'#ffc475':'#8de868';
- s+='<rect x="34" y="324" width="912" height="130" rx="12" fill="#0f1d2c" stroke="'+banCol+'" stroke-width="1.5"/>';
- s+='<text x="54" y="348" fill="'+banCol+'" font-size="11" font-weight="700" letter-spacing="1">'+(hasStop?'SAFETY INTERLOCK · DO NOT APPLY DC TEST VOLTAGE':m.warnings.length?'TESTING CAUTION':'TEST SETUP SAFE (NORD B 1000)')+'</text>';
+ mdBox(42,436,1016,174,banCol,'#0f1d2c',14,1.5);
+ mdBadge(66,456,280,26,hasStop?'STOP · ISOLATE BEFORE TESTING':m.warnings.length?'TESTING CAUTION':'TEST SETUP SAFE (NORD B 1000)',banCol,hasStop?'#341219':m.warnings.length?'#2d2010':'#13281d',banCol,11,700);
  const notes=m.warnings.length?m.warnings.map(w=>w.text):[
-  'Links removed, TF (PTC) isolated, and SH (1HE1–1HE2) isolated for '+(c.testV===0?'DMM':c.testV+' V DC')+' testing.',
-  'Always test the disconnected motor AND the supply cable separately when investigating a VFD earth-fault trip.',
+  'Star/delta links removed, TF (PTC) isolated, and SH (1HE1–1HE2) isolated for '+(c.testV===0?'DMM':c.testV+' V DC')+' testing.',
+  'Always Megger the disconnected motor AND the supply cable separately when investigating a VFD earth-fault trip.',
   'Discharge windings to PE immediately after DC Meggering; never Megger inside an ATEX hazardous zone.'
  ];
  notes.slice(0,3).forEach((ln,i)=>{
-  s+='<text x="54" y="'+(374+i*24)+'" fill="'+(m.warnings.length?'#ffe0b2':'#cfe0ee')+'" font-size="12">• '+maEscape(ln)+'</text>';
+  mdTx(66,512+i*30,'•  '+ln,m.warnings.length?'#ffe0b2':'#d4e4f2',13,400);
  });
- return s;
+
+ $('takeaway').textContent=hasStop?'Safety interlock active: isolate TF (PTC) leads and remove star/delta links before applying high-voltage DC to the windings.':'A VFD earth-fault trip can originate in the motor, in the supply cable, or from a combined phase-to-phase overcurrent arc — isolate and test each element separately.';
+ metrics([
+  ['VFD summing CT',m.zeroSeqFault?'ΣI ≠ 0 (PE return)':m.combinedTrip?'ΣI = 0 (arc trip)':'ΣI = 0 (healthy)'],
+  ['Motor IR to PE',mdFormatOhm(m.motorIrPe)],
+  ['SH cold resistance','~'+Math.round(m.shOhm)+' Ω ('+c.shV+' V/'+c.shW+' W)'],
+  ['Test safety',hasStop?'STOP · Isolate first':m.warnings.length?'Caution':'Safe (NORD B 1000)']
+ ]);
 }
 function mdDraw(){
  const c=mdConfig(settings);
- let s='<rect x="14" y="14" width="952" height="462" rx="14" fill="#0b1623" stroke="#24384c" stroke-width="1.5"/>';
- if(c.view==='insulation-layers')s+=mdDrawInsulationLayers(c);
- else if(c.view==='ir-pi')s+=mdDrawIrPi(c);
- else if(c.view==='winding-balance')s+=mdDrawWindingBalance(c);
- else s+=mdDrawDriveEarth(c);
- S.setAttribute('viewBox','0 0 980 490');
- S.innerHTML=s;
+ maFrame(650);
+ if(c.view==='insulation-layers')mdDrawInsulationLayers(c);
+ else if(c.view==='ir-pi')mdDrawIrPi(c);
+ else if(c.view==='winding-balance')mdDrawWindingBalance(c);
+ else mdDrawDriveEarth(c);
 }
 maRegister(49,{
  slug:'motor-testing',
@@ -12421,7 +12521,7 @@ maRegister(49,{
   $('setting-mdView').onchange=e=>{settings.mdView=e.target.value;controls();draw();saveExplorer();};
   if(settings.mdView==='insulation-layers'){
    maSelect('mdBarrier','Insulation state',Object.entries(mdBarriers).map(([k,v])=>[k,v.label]));
-   maRange('mdAppliedV','Applied voltage',9,1000,10,' V');
+   maRange('mdAppliedV','Applied voltage',10,1000,10,' V');
   }else if(settings.mdView==='ir-pi'){
    maSelect('mdIrState','Insulation condition',[['healthy','Dry, healthy insulation'],['damp','Damp / moisture-contaminated'],['carbon','Carbonised / punctured']]);
    maSelect('mdAppliedV','Test voltage',[[9,'9 V (Standard DMM)'],[250,'250 V DC'],[500,'500 V DC (NORD B 1000)'],[1000,'1000 V DC (400–690 V)']]);
@@ -12437,6 +12537,9 @@ maRegister(49,{
    maToggle('mdTfIsolated','TF (PTC) leads isolated');
    maToggle('mdShIsolated','SH (heater) leads isolated');
   }
+  const rst=document.createElement('button');rst.type='button';rst.textContent='Reset view defaults';rst.style.marginTop='10px';rst.style.width='100%';
+  rst.onclick=()=>{const cur=settings.mdView;Object.assign(settings,maPages[49].defaults,{mdView:cur});controls();draw();saveExplorer();};
+  $('controls').append(rst);
  },
  draw:mdDraw,
  details:[card('Full guide below the diagram','<p>The complete conceptual reference, barrier-to-test matrix, NORD B 1000 / M7000 rules for TF &amp; SH auxiliaries, and collapsible worked field example appear directly below the illustration.</p>')],
@@ -12458,21 +12561,23 @@ draw=function(){mdPreviousDraw();const active=chapter===49;document.body.classLi
 const mdStyle=document.createElement('style');mdStyle.textContent=`
  .motor-diagnostics-page #scene{max-height:none!important;min-width:650px}
  .motor-diagnostics-page .diagram-viewport{overflow-x:auto}
+ .motor-diagnostics-page .stage{min-width:0}
  #md-reading[hidden]{display:none!important}
  #md-reading{margin:24px 0 0;padding:32px clamp(18px,4vw,52px);border:1px solid #2c4257;border-radius:12px;background:#101e2d;color:#b9ccdd;font-size:16px;line-height:1.8}
  #md-reading h2{font-size:clamp(24px,3vw,34px);line-height:1.2;font-weight:550;letter-spacing:-.025em;color:#edf4fa;margin:10px 0 20px}
  #md-reading h3{font-size:20px;line-height:1.4;color:#e2edf6;margin:30px 0 12px;font-weight:550}
- #md-reading p{margin:12px 0;max-width:90ch}#md-reading b{color:#e1edf5;font-weight:600}
+ #md-reading p{margin:14px 0;max-width:90ch}#md-reading b{color:#e1edf5;font-weight:600}
  #md-reading .cl-eyebrow{font-size:11px;letter-spacing:.13em;text-transform:uppercase;color:#b7f568}
  #md-reading .cl-terms{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px;margin:26px 0 30px;border-top:1px solid #30495e;border-bottom:1px solid #30495e;padding:8px 0 20px}
  #md-reading .cl-terms h3{font-size:16px;margin:18px 0 12px}#md-reading .cl-terms h3 span{display:block;color:#b7f568;font:28px Georgia,serif;margin-bottom:10px}
  #md-reading .cl-terms p{font-size:14px;line-height:1.75}
+ #md-reading .cl-equation{margin:18px 0;padding:16px 20px}
  #md-reading ol{padding-left:23px}#md-reading li{padding-left:6px;margin:10px 0;max-width:90ch}
  #md-reading details{margin-top:25px;border-top:1px solid #30495e;padding-top:18px}#md-reading summary{cursor:pointer;font-size:15px;color:#d9e8f3;font-weight:600}
  #md-reading .cl-sources{border-top:1px solid #30495e;padding-top:20px;margin-top:26px;font-size:12px;overflow-wrap:anywhere}
  #md-reading a{color:#8bd6ff;text-decoration:underline;text-underline-offset:3px}
  #md-reading .cl-next{display:flex;gap:10px;flex-wrap:wrap;margin-top:24px}#md-reading .cl-next button{font-size:13px;min-height:42px}
- #md-reading .cl-table{overflow-x:auto}#md-reading table{border-collapse:collapse;width:100%;font-size:14px;min-width:520px}
+ #md-reading .cl-table{overflow-x:auto;margin:18px 0}#md-reading table{border-collapse:collapse;width:100%;font-size:14px;min-width:520px}
  #md-reading td,#md-reading th{padding:13px 14px;border-bottom:1px solid #30495e;text-align:left;vertical-align:top}#md-reading th{color:#dcebf5;font-weight:550}
  @media(max-width:720px){#md-reading{font-size:15px;margin-top:18px}#md-reading .cl-terms{grid-template-columns:1fr;gap:0}#md-reading .cl-terms section+section{border-top:1px solid #293e52;padding-top:6px}#md-reading .cl-terms h3 span{display:inline;font-size:22px;margin-right:12px}}
  @media print{#md-reading{background:white;color:#222;border-color:#ccc}#md-reading h2,#md-reading h3,#md-reading b{color:#111}}
@@ -12554,7 +12659,7 @@ function configMorph(before){
 // render after all synchronous handlers, including simplified-view overrides.
 function configCapture(event){
  const input=event.target;
- if([43,45,46].includes(chapter)||configReduced.matches||!input.closest?.('#controls,#workspace,#layer-controls'))return;
+ if([43,45,46,49].includes(chapter)||configReduced.matches||!input.closest?.('#controls,#workspace,#layer-controls'))return;
  if(event.type==='change'&&!input.matches('select,input[type="checkbox"],input[type="radio"]'))return;
  if(event.type==='click'&&!input.closest('button'))return;
  const page=chapter,signature=JSON.stringify(settings),wasPlaying=playing;
