@@ -11979,31 +11979,36 @@ const clStyle=document.createElement('style');clStyle.textContent=`
 // END CONTROL LEARNING LESSONS
 
 // BEGIN MOTOR DIAGNOSTICS MODEL
-const mdPresets={
- 'uw-fault':{label:'Field case · U–W 2.75 kΩ (SK160LP/4 TF SH)',rU:.90,rV:.68,rW:.68,irPE:999,irUW:.00275,irUV:26,irVW:999,testV:500,linksRemoved:true,tfIsolated:true,shIsolated:true,shV:230,shW:20},
- 'sh-bridge':{label:'SH heater bridged across U–W (230 V / 20 W)',rU:.68,rV:.68,rW:.68,irPE:999,irUW:.00265,irUV:999,irVW:999,testV:500,linksRemoved:true,tfIsolated:true,shIsolated:false,shV:230,shW:20},
- 'healthy':{label:'Healthy new 15 kW motor (baseline)',rU:.68,rV:.68,rW:.68,irPE:999,irUW:999,irUV:999,irVW:999,testV:500,linksRemoved:true,tfIsolated:true,shIsolated:true,shV:230,shW:20},
- 'moisture':{label:'Damp / contaminated terminal board',rU:.69,rV:.68,rW:.68,irPE:18,irUW:20,irUV:24,irVW:22,testV:500,linksRemoved:true,tfIsolated:true,shIsolated:true,shV:230,shW:20},
- 'earth-fault':{label:'Phase-to-earth insulation breakdown',rU:.68,rV:.68,rW:.68,irPE:.4,irUW:480,irUV:450,irVW:500,testV:500,linksRemoved:true,tfIsolated:true,shIsolated:true,shV:230,shW:20},
- 'dmm-trap':{label:'Multimeter used instead of Megger (kΩ ceiling)',rU:.90,rV:.68,rW:.68,irPE:999,irUW:.00275,irUV:26,irVW:.0999,testV:0,linksRemoved:true,tfIsolated:true,shIsolated:true,shV:230,shW:20}
+const mdViews=[
+ ['insulation-layers','1 · Stator insulation barriers'],
+ ['ir-pi','2 · IR & Polarisation Index (PI)'],
+ ['winding-balance','3 · Winding resistance & 4-wire Kelvin'],
+ ['drive-earth','4 · VFD earth-fault & TF/SH isolation']
+];
+const mdBarriers={
+ healthy:{label:'Healthy insulation system',fault:'none',withstandV:2500,test:'Passes 500–1000 V DC IR & surge test'},
+ groundwall:{label:'Slot liner damaged (Phase → PE)',fault:'pe',withstandV:380,test:'Caught by Phase-to-PE Megger (500/1000 V DC)'},
+ separator:{label:'Phase separator damaged (U ↔ W)',fault:'pp',withstandV:420,test:'Caught by Phase-to-Phase Megger with links removed'},
+ enamel:{label:'Turn-to-turn enamel damaged',fault:'turn',withstandV:180,test:'Missed by DC Megger — needs surge test & 4-wire Ω balance'},
+ tracking:{label:'Terminal-board carbon tracking',fault:'board',withstandV:260,test:'Visible inspection + IR with stator leads lifted off board'}
 };
 function mdConfig(o={}){
- const preset=mdPresets[o.preset||settings.mdPreset||'uw-fault']||mdPresets['uw-fault'];
  return {
-  preset:o.preset??settings.mdPreset??'uw-fault',
-  rU:maClamp(Number(o.rU??settings.mdRU??preset.rU),.05,50),
-  rV:maClamp(Number(o.rV??settings.mdRV??preset.rV),.05,50),
-  rW:maClamp(Number(o.rW??settings.mdRW??preset.rW),.05,50),
-  irPE:maClamp(Number(o.irPE??settings.mdIrPE??preset.irPE),.0001,1000),
-  irUW:maClamp(Number(o.irUW??settings.mdIrUW??preset.irUW),.0001,1000),
-  irUV:maClamp(Number(o.irUV??settings.mdIrUV??preset.irUV),.0001,1000),
-  irVW:maClamp(Number(o.irVW??settings.mdIrVW??preset.irVW),.0001,1000),
-  testV:Number(o.testV??settings.mdTestV??preset.testV),
-  linksRemoved:Boolean(o.linksRemoved??settings.mdLinksRemoved??preset.linksRemoved),
-  tfIsolated:Boolean(o.tfIsolated??settings.mdTfIsolated??preset.tfIsolated),
-  shIsolated:Boolean(o.shIsolated??settings.mdShIsolated??preset.shIsolated),
-  shV:maClamp(Number(o.shV??settings.mdShV??preset.shV),110,500),
-  shW:maClamp(Number(o.shW??settings.mdShW??preset.shW),10,150)
+  view:o.view??settings.mdView??'insulation-layers',
+  barrier:o.barrier??settings.mdBarrier??'healthy',
+  appliedV:maClamp(Number(o.appliedV??settings.mdAppliedV??500),9,1000),
+  irState:o.irState??settings.mdIrState??'healthy',
+  moisture:maClamp(Number(o.moisture??settings.mdMoisture??0.1),0,1),
+  wireMode:o.wireMode??settings.mdWireMode??'kelvin',
+  coilFault:o.coilFault??settings.mdCoilFault??'balanced',
+  coilSeverity:maClamp(Number(o.coilSeverity??settings.mdCoilSeverity??0.32),0.05,0.6),
+  vfdFault:o.vfdFault??settings.mdVfdFault??'none',
+  testV:Number(o.testV??settings.mdTestV??500),
+  linksRemoved:Boolean(o.linksRemoved??settings.mdLinksRemoved??true),
+  tfIsolated:Boolean(o.tfIsolated??settings.mdTfIsolated??true),
+  shIsolated:Boolean(o.shIsolated??settings.mdShIsolated??true),
+  shV:maClamp(Number(o.shV??settings.mdShV??230),110,500),
+  shW:maClamp(Number(o.shW??settings.mdShW??20),10,150)
  };
 }
 function mdFormatOhm(mohm){
@@ -12014,204 +12019,386 @@ function mdFormatOhm(mohm){
  return (kohm*1000).toFixed(0)+' Ω';
 }
 function mdShColdOhm(voltage,watts){return (voltage*voltage)/Math.max(1,watts);}
-function mdEvaluate(cfg){
+function mdBarrierModel(cfg){
  const c=mdConfig(cfg);
- const rMean=(c.rU+c.rV+c.rW)/3;
- const rMin=Math.min(c.rU,c.rV,c.rW),rMax=Math.max(c.rU,c.rV,c.rW);
- const rSpreadPct=((rMax-rMin)/Math.max(1e-6,rMin))*100;
- const rMaxDevPct=(Math.max(Math.abs(c.rU-rMean),Math.abs(c.rV-rMean),Math.abs(c.rW-rMean))/Math.max(1e-6,rMean))*100;
- const highPhase=c.rU>c.rV&&c.rU>c.rW?'U':c.rV>c.rU&&c.rV>c.rW?'V':'W';
- const rStatus=rSpreadPct<=2?'pass':rSpreadPct<=5?'warn':'fail';
- const minPP=Math.min(c.irUW,c.irUV,c.irVW);
- const minPPPair=c.irUW<=c.irUV&&c.irUW<=c.irVW?'U–W':c.irUV<=c.irVW?'U–V':'V–W';
- const peStatus=c.irPE>=200?'pass':c.irPE>=5?'warn':'fail';
- const ppStatus=minPP>=200?'pass':minPP>=5?'warn':'fail';
- const shOhm=mdShColdOhm(c.shV,c.shW);
- const minPPOhm=minPP*1e6;
- const shMatch=minPPOhm>=shOhm*0.75&&minPPOhm<=shOhm*1.25;
- const warnings=[];
- if(c.testV>=250&&!c.tfIsolated)warnings.push({level:'stop',text:'STOP: Disconnect TF (PTC) thermistor leads before applying '+c.testV+' V DC — high voltage destroys PTC sensors (NORD B 1000).'});
- if(c.testV>=500&&!c.shIsolated)warnings.push({level:'warn',text:'Isolate SH standstill heater (1HE1–1HE2) before 500 V / 1000 V DC winding tests; never energise SH while the motor runs.'});
- if(!c.linksRemoved)warnings.push({level:'stop',text:'Remove all star/delta terminal links before measuring individual winding resistances or phase-to-phase insulation.'});
- if(c.testV===0)warnings.push({level:'warn',text:'Standard multimeter (low voltage) selected: cannot stress insulation and often clamps at 99.9 kΩ / 20 MΩ ceilings. Re-test at 500 V / 1000 V DC.'});
- const earthParadox=peStatus==='pass'&&ppStatus==='fail';
- let status='pass',headline='Healthy baseline readings',summary='Balanced winding resistances, high phase-to-earth insulation (>200 MΩ per NORD B 1000) and clean phase-to-phase separation.';
- const nextSteps=[];
- if(warnings.some(w=>w.level==='stop')){
-  status='stop';
-  headline='Unsafe or invalid test setup';
-  summary='Correct the terminal isolation before applying DC test voltage so sensors are protected and readings reflect the windings alone.';
- }else if(ppStatus==='fail'&&peStatus==='pass'){
-  status='fail';
-  headline=(!c.shIsolated&&shMatch)?'SH standstill heater likely bridged across '+minPPPair:'Confirmed '+minPPPair+' phase-to-phase insulation fault ('+mdFormatOhm(minPP)+')';
-  summary=earthParadox?'Phase-to-earth reads healthy ('+mdFormatOhm(c.irPE)+'), yet '+minPPPair+' has a '+mdFormatOhm(minPP)+' leakage path. A drive still reports a grounding error via combined short-circuit/earth trips, PWM peak flashover, or a separate supply-cable fault.':'Phase-to-phase insulation has failed.';
- }else if(peStatus==='fail'){
-  status='fail';
-  headline='Confirmed phase-to-earth insulation breakdown ('+mdFormatOhm(c.irPE)+')';
-  summary='Winding-to-frame insulation is below safe limits. Do not energise the motor; isolate the terminal board from the supply cable and stator leads.';
- }else if(rStatus==='fail'||peStatus==='warn'||ppStatus==='warn'){
-  status='warn';
-  headline=rStatus==='fail'?'Winding resistance unbalance ('+rSpreadPct.toFixed(1)+'% high on phase '+highPhase+')':'Marginal insulation resistance — check moisture or contamination';
-  summary=rStatus==='fail'?'Phase '+highPhase+' is '+rSpreadPct.toFixed(1)+'% above the lowest phase. Verify with a 4-wire milliohmmeter and inspect '+highPhase+'1/'+highPhase+'2 lugs for loose or burnt joints.':'Insulation is below the >200 MΩ new-winding benchmark (NORD B 1000). Inspect for condensation, carbon tracking or terminal-box moisture.';
+ const b=mdBarriers[c.barrier]||mdBarriers.healthy;
+ const flashesOver=b.fault!=='none'&&c.appliedV>=b.withstandV;
+ const visibleAtDmm=b.fault==='board'&&c.appliedV<100;
+ return {barrier:b,appliedV:c.appliedV,flashesOver,visibleAtDmm,missedByDcMegger:b.fault==='turn'};
+}
+function mdIrCurve(cfg){
+ const c=mdConfig(cfg);
+ // Three DC test current components (µA) at 500 V reference: I_C (capacitive), I_A (absorption), I_L (leakage)
+ const vScale=Math.max(9,c.appliedV)/500;
+ const baseLeak=c.irState==='healthy'?(.25+c.moisture*2.2):c.irState==='damp'?(6+c.moisture*40):(180+c.moisture*400);
+ const baseAbs=c.irState==='healthy'?1.6:c.irState==='damp'?2.2:1.0;
+ const pts=[];
+ for(let m=0.5;m<=10.001;m+=0.5){
+  const iC=12*Math.exp(-m*3.5)*vScale;
+  const iA=baseAbs*Math.pow(m,-0.72)*vScale;
+  const iL=baseLeak*vScale;
+  const iTotal=Math.max(1e-4,iC+iA+iL);
+  const rMohm=Math.min(1000,(c.appliedV/iTotal)); // V / µA = MΩ
+  pts.push({t:m,iC,iA,iL,iTotal,rMohm});
  }
- if(!c.linksRemoved)nextSteps.push('Remove all brass star/delta links and customer supply leads.');
- if(!c.tfIsolated)nextSteps.push('Disconnect TF (PTC) leads from the terminal block before Meggering.');
- if(shMatch)nextSteps.push('Verify SH heater leads (1HE1–1HE2) are not landed on '+minPPPair+' ('+c.shV+' V / '+c.shW+' W cold R ≈ '+Math.round(shOhm)+' Ω).');
- if(ppStatus!=='pass'||peStatus!=='pass')nextSteps.push('Inspect terminal board for carbon tracking, moisture, burnt lugs or swarf; photograph before cleaning.');
- if(rStatus!=='pass')nextSteps.push('Confirm '+highPhase+'1–'+highPhase+'2 resistance with a 4-wire Kelvin milliohmmeter (standard DMMs lose accuracy below 1 Ω).');
- if(c.testV===0)nextSteps.push('Re-test U–PE, V–PE, W–PE and U–V, V–W, W–U at 500 V DC (or 1000 V DC for 400–690 V motors) for 60 s, then discharge windings to PE.');
- if(earthParadox)nextSteps.push('Megger the customer supply cable independently to rule out a cable-to-earth fault.');
- if(status==='fail')nextSteps.push('For a new NORD motor, do not dismantle the stator before contacting NORD / OEM for warranty assessment.');
- if(!nextSteps.length)nextSteps.push('Record baseline values (winding Ω, 60 s IR, ambient temperature) and discharge terminals to PE after DC testing.');
- return {config:c,status,headline,summary,warnings,nextSteps,rMean,rSpreadPct,rMaxDevPct,rStatus,highPhase,peStatus,ppStatus,minPP,minPPPair,shOhm,shMatch,earthParadox};
+ const r1=pts.find(p=>Math.abs(p.t-1)<1e-6).rMohm;
+ const r10=pts[pts.length-1].rMohm;
+ const pi=r10/Math.max(1e-6,r1);
+ const verdict=c.appliedV<100?'low-v':(r1>=200&&pi>=2)?'pass':(r1>=5&&pi>=1.5)?'warn':'fail';
+ return {pts,r1,r10,pi,verdict};
+}
+function mdWindingModel(cfg){
+ const c=mdConfig(cfg);
+ const rNom=0.68; // illustrative 15 kW 4-pole phase coil (Ω)
+ const leadErr=c.wireMode==='dmm'?0.24:0;
+ let rU=rNom,rV=rNom,rW=rNom;
+ if(c.coilFault==='high-joint')rU=rNom*(1+c.coilSeverity);
+ else if(c.coilFault==='turn-short')rU=rNom*(1-c.coilSeverity*0.45);
+ const mU=rU+leadErr,mV=rV+leadErr,mW=rW+leadErr;
+ const rMin=Math.min(mU,mV,mW),rMax=Math.max(mU,mV,mW);
+ const spreadPct=((rMax-rMin)/Math.max(1e-6,rMin))*100;
+ const trueSpreadPct=((Math.max(rU,rV,rW)-Math.min(rU,rV,rW))/Math.min(rU,rV,rW))*100;
+ const leakOhm=c.coilFault==='pp-leak'?2750:Infinity;
+ const u2w1=Number.isFinite(leakOhm)?rU+leakOhm+rW:Infinity;
+ const w2u1=Number.isFinite(leakOhm)?leakOhm:Infinity;
+ return {rNom,leadErr,trueR:{U:rU,V:rV,W:rW},measR:{U:mU,V:mV,W:mW},spreadPct,trueSpreadPct,leakOhm,u2w1,w2u1};
+}
+function mdEarthSafetyModel(cfg){
+ const c=mdConfig(cfg);
+ const shOhm=mdShColdOhm(c.shV,c.shW);
+ const warnings=[];
+ if(c.testV>=250&&!c.tfIsolated)warnings.push({level:'stop',text:'STOP: Disconnect TF (PTC) leads before '+c.testV+' V DC — high voltage destroys PTC sensors (NORD B 1000).'});
+ if(c.testV>=500&&!c.shIsolated)warnings.push({level:'warn',text:'Isolate SH standstill heater (1HE1–1HE2) before 500/1000 V DC tests; never run SH while the motor turns.'});
+ if(!c.linksRemoved)warnings.push({level:'stop',text:'Remove star/delta terminal links before testing phase-to-phase IR or individual coil Ω.'});
+ if(c.testV===0)warnings.push({level:'warn',text:'Standard DMM cannot stress 400–690 V insulation; re-test at 500 V or 1000 V DC for 60 s.'});
+ const zeroSeqFault=c.vfdFault==='motor-pe'||c.vfdFault==='cable-pe';
+ const combinedTrip=c.vfdFault==='pp-arc';
+ const tripsEarth=zeroSeqFault||combinedTrip;
+ const motorIrPe=c.vfdFault==='motor-pe'?0.4:999;
+ return {shOhm,warnings,zeroSeqFault,combinedTrip,tripsEarth,motorIrPe};
 }
 // END MOTOR DIAGNOSTICS MODEL
 
 // BEGIN MOTOR DIAGNOSTICS LESSON
 let mdReadingMounted=false;
-const mdReading=`<div class="cl-eyebrow">Field diagnostics · NORD M7000 &amp; B 1000</div>
-<h2>Why a motor with &gt;999 MΩ to earth still trips a drive on a grounding error</h2>
-<p>A common commissioning puzzle happens when a newly installed motor trips the frequency inverter on a <b>motor grounding / earth-fault error</b>, yet once disconnected it measures <b>&gt;999 MΩ</b> from windings to earth. The real fault often shows up only when you remove the star/delta links and test <b>phase-to-phase insulation</b> and <b>winding resistance balance</b>.</p>
+const mdReading=`<div class="cl-eyebrow">Motor electrical testing · Insulation physics &amp; NORD B 1000</div>
+<h2>How three-phase motor insulation works — and how each test proves a different fault</h2>
+<p>A motor’s electrical health depends on <b>four distinct insulation barriers</b> and <b>three balanced copper windings</b>. No single instrument sees every fault: a DC insulation tester (Megger) proves integrity to earth and between phases, a Polarisation Index (PI) test separates moisture from permanent breakdown, and a 4-wire milliohmmeter proves copper continuity and joint quality.</p>
 <div class="cl-terms">
- <section><h3><span>2.75 kΩ</span> Symmetric phase fault</h3><p>Because each copper winding is under 1 Ω, a single 2.75 kΩ leakage path between U and W reads identically across <b>U2–W1</b> and <b>W2–U1</b>. Healthy phase-to-phase insulation on a new motor should exceed 200 MΩ.</p></section>
- <section><h3><span>+32 %</span> Winding unbalance</h3><p>On a 15 kW 4-pole motor (e.g. SK160LP/4), <b>0.90 Ω</b> on U against <b>0.68 Ω</b> on V and W points to a burnt/loose U lug, a damaged strand, or DMM probe resistance. Confirm sub-ohm coils with a 4-wire milliohmmeter.</p></section>
- <section><h3><span>2.65 kΩ</span> The SH heater trap</h3><p>A 230 V, 20 W standstill heater (<b>SH</b>) has cold resistance <b>R = V²/P ≈ 2.65 kΩ</b>. Always verify that <b>1HE1–1HE2</b> leads are isolated and not accidentally bridged onto the main U/V/W posts.</p></section>
+ <section><h3><span>4 barriers</span> Insulation architecture</h3><p><b>Slot liner</b> (phase to earthed core), <b>phase separator</b> (between adjacent phase groups), <b>wire enamel</b> (turn to turn), and <b>terminal board</b> (surface creepage). Each fails differently and needs its own confirming test.</p></section>
+ <section><h3><span>IR &amp; PI</span> Three DC currents</h3><p>Applying DC voltage drives capacitive charging (<b>I<sub>C</sub></b>), dielectric absorption (<b>I<sub>A</sub></b>), and steady leakage (<b>I<sub>L</sub></b>). In dry insulation I<sub>C</sub> and I<sub>A</sub> decay so resistance rises over 10 minutes (<b>PI ≥ 2.0</b>); moisture keeps I<sub>L</sub> high and flattens the curve.</p></section>
+ <section><h3><span>ΣI ≠ 0</span> Drive earth-fault trips</h3><p>A frequency inverter sums the three phase currents. Earth leakage in the <b>motor or cable</b> returns via PE so <b>I<sub>U</sub> + I<sub>V</sub> + I<sub>W</sub> ≠ 0</b>. Severe phase-to-phase arcs can also trip combined <em>Earth Fault / Short Circuit</em> hardware protection.</p></section>
 </div>
-<h3>1. Why the inverter reports a grounding error when phase-to-earth is &gt;999 MΩ</h3>
-<ol>
- <li><b>Combined hardware protection:</b> Many drives share one fast hardware trip for <em>Earth Fault / Short Circuit</em>, or trip on earth fault when a phase-to-phase arc causes severe instantaneous overcurrent or current-transformer saturation.</li>
- <li><b>Voltage-dependent breakdown:</b> A compromised phase separator or carbon track can pass a low-voltage test yet flash over to the stator core under 400–690 V PWM switching peaks (560–970 V DC bus with steep dV/dt).</li>
- <li><b>External cable or termination fault:</b> Because the motor is tested after full disconnection, the earth fault may sit in the customer’s supply cable, pinched gland, or a miswired terminal box rather than the stator itself.</li>
-</ol>
-<h3>2. NORD B 1000 &amp; M7000 precautions for TF (PTC) and SH (Standstill Heating)</h3>
-<div class="cl-table"><table><thead><tr><th>Option / Circuit</th><th>Terminal / Rating</th><th>Testing &amp; operating rule (NORD B 1000 / M7000)</th></tr></thead><tbody>
- <tr><th>Main stator windings</th><td>U1–U2, V1–V2, W1–W2</td><td>Disconnect drive and remove star/delta links. Test at <b>500 V DC</b> (or 1000 V DC for 400–690 V ratings) for <b>60 s</b>. New/repaired windings should read <b>&gt;200 MΩ</b>. Discharge terminals to PE immediately afterwards.</td></tr>
- <tr><th>PTC thermistors (TF)</th><td>Solid-state sensor</td><td><b>Always disconnect TF leads before Meggering.</b> High DC insulation test voltage permanently destroys PTC semiconductor elements.</td></tr>
- <tr><th>Standstill heating (SH)</th><td>1HE1–1HE2 (110 / 230 / 500 V)</td><td><b>Never energise SH while the motor is running.</b> Isolate heater leads during winding IR tests (if checked separately, use low voltage such as 250 V DC). Check cold resistance (R = V²/P) to avoid mistaking an accidental bridge for a winding fault.</td></tr>
- <tr><th>ATEX / hazardous areas</th><td>Zone 1 / 2 / 21 / 22</td><td><b>Never perform insulation tests inside a hazardous area</b>, and strictly discharge residual capacitive charge to earth to prevent sparks.</td></tr>
+<h3>1. Matching the insulation barrier to the confirming test</h3>
+<div class="cl-table"><table><thead><tr><th>Insulation barrier</th><th>Physical location</th><th>What sees it</th><th>What misses it</th></tr></thead><tbody>
+ <tr><th>Slot liner (Groundwall)</th><td>Between stator coils and laminated steel core (PE)</td><td><b>Phase-to-PE Megger</b> (500 V / 1000 V DC, 60 s)</td><td>Low-voltage DMM (may not break down small air/tracking gaps)</td></tr>
+ <tr><th>Phase separator paper</th><td>Between adjacent phase coil groups in slots &amp; end-windings</td><td><b>Phase-to-Phase Megger</b> with star/delta links removed</td><td>Phase-to-PE test alone (reads &gt;999 MΩ to earth!)</td></tr>
+ <tr><th>Magnet-wire enamel</th><td>Between neighbouring turns of the same phase</td><td><b>Surge comparison</b> &amp; 4-wire winding-resistance balance</td><td>DC Megger (does not stress turn-to-turn voltage)</td></tr>
+ <tr><th>Terminal board surface</th><td>Creepage path between brass studs (U1–W2)</td><td><b>Visual inspection</b> + IR with internal stator leads lifted</td><td>Testing with links fitted or without opening the terminal box</td></tr>
 </tbody></table></div>
-<h3>3. Worked check: why U2–W1 and W2–U1 read the same</h3>
-<p class="cl-equation">R(U2 → W1) ≈ R(U winding) + R(fault) + R(W winding) = 0.90 Ω + 2,750 Ω + 0.68 Ω ≈ 2.75 kΩ<br>R(W2 → U1) ≈ 2,750 Ω ≈ 2.75 kΩ (indistinguishable from either end)</p>
-<p>Notice also the instrument-range clue: if other phase pairs read <b>&gt;99.9 kΩ</b> instead of <b>&gt;200 MΩ</b>, confirm whether a standard multimeter was used in place of a calibrated 500 V / 1000 V DC insulation tester (or whether units were mis-transcribed on the test sheet).</p>
-<h3>4. Field isolation &amp; warranty sequence (before condemning a new motor)</h3>
+<h3>2. Winding resistance balance: why sub-ohm coils need 4-wire Kelvin testing</h3>
+<p>Three-phase motor coils on medium and large frames often measure <b>below 1 Ω</b>. A standard 2-wire multimeter adds 0.1–0.4 Ω of probe and contact resistance in series with the coil, masking small faults or inventing false unbalance. A <b>4-wire Kelvin milliohmmeter</b> forces current on one pair of leads and senses voltage on a separate high-impedance pair, cancelling lead resistance completely.</p>
+<p class="cl-equation">Healthy balance: max phase spread ≤ 2 % &nbsp;|&nbsp; Elevated single phase (+ΔR) → loose/burnt lug or broken strand &nbsp;|&nbsp; Reduced single phase (−ΔR) → turn-to-turn short</p>
+<h3>3. NORD M7000 &amp; B 1000 rules for testing motors with TF (PTC) and SH (Standstill Heating)</h3>
+<div class="cl-table"><table><thead><tr><th>Circuit / Requirement</th><th>Specification</th><th>Field rule (NORD B 1000 / B 1091 / M7000)</th></tr></thead><tbody>
+ <tr><th>Stator winding IR</th><td>500 V DC (or 1000 V DC for 400–690 V), 60 s</td><td>Disconnect drive and remove star/delta links. New/repaired windings should exceed <b>200 MΩ</b>. <b>Discharge terminals to PE</b> immediately after testing.</td></tr>
+ <tr><th>PTC thermistors (TF)</th><td>Solid-state semiconductor sensor</td><td><b>Always disconnect TF leads before Meggering.</b> High DC insulation test voltage permanently destroys PTC elements.</td></tr>
+ <tr><th>Standstill heating (SH)</th><td>1HE1–1HE2 (110 / 230 / 500 V)</td><td><b>Never energise SH while the motor is running.</b> Isolate heater leads during winding tests. Remember its cold resistance <b>R = V²/P</b> (e.g. 230 V / 20 W ≈ 2.65 kΩ) when diagnosing kΩ readings in the terminal box.</td></tr>
+ <tr><th>ATEX / hazardous areas</th><td>Zone 1 / 2 / 21 / 22</td><td><b>Never perform insulation tests inside a hazardous area</b>, and safely discharge residual capacitive charge to prevent ignition sparks.</td></tr>
+</tbody></table></div>
+<details><summary>Worked field example: why a new motor read &gt;999 MΩ to earth yet tripped on a grounding error (SK160LP/4 TF SH)</summary>
+<p><b>Reported readings (disconnected 15 kW 4-pole motor):</b> Continuity U1–U2 = <b>0.90 Ω</b>, V1–V2 = <b>0.68 Ω</b>, W1–W2 = <b>0.68 Ω</b>; Insulation to earth = <b>&gt;999 MΩ</b>; Phase-to-phase U2–W1 = <b>2.75 kΩ</b> and W2–U1 = <b>2.75 kΩ</b>; V2–U1 = <b>26 MΩ</b>; other pairs recorded as <code>&gt;99.9 kΩ</code>.</p>
+<p><b>What the concepts tell you:</b></p>
 <ol>
- <li><b>Photograph the terminal box as found</b> before cleaning or disturbing links, lugs, or auxiliary wiring.</li>
- <li><b>Remove all star/delta bridges and customer leads</b>, then inspect the terminal block for carbon tracking, burn marks, moisture, condensation, loose U1/U2 nuts, or metal swarf.</li>
- <li><b>Confirm TF and SH isolation</b>, then run a calibrated 500 V / 1000 V DC 60 s insulation test across <b>U–PE, V–PE, W–PE, U–V, V–W, W–U</b> — and Megger the customer supply cable separately.</li>
- <li><b>Confirm coil balance</b> with a 4-wire Kelvin milliohmmeter and discharge all windings to PE after testing.</li>
- <li><b>Preserve warranty:</b> If the terminal board is clean and dry yet the low-kΩ phase-to-phase path remains, do not dismantle a new motor before contacting NORD / OEM with photos, test voltage, instrument model, and the drive fault code.</li>
+ <li><b>Symmetric U–W fault:</b> Because each winding is &lt;1 Ω, a single 2.75 kΩ path between U and W reads identically across U2–W1 and W2–U1 (0.90 + 2750 + 0.68 Ω ≈ 2.75 kΩ).</li>
+ <li><b>Why the drive tripped on earth fault:</b> Either a combined <em>Earth Fault / Short Circuit</em> hardware trip, PWM peak flashover under 560–970 V DC bus switching, or a separate fault in the disconnected supply cable.</li>
+ <li><b>Before condemning the stator:</b> Photograph the terminal box, verify <b>SH</b> heater leads (<code>1HE1–1HE2</code>, ~2.65 kΩ cold at 230 V / 20 W) are not bridged to U/W, inspect for terminal-board carbon tracking or a burnt U lug (+32 % on U1–U2), re-test at 500/1000 V DC (clearing up the <code>kΩ</code> multimeter-ceiling readings) with <b>TF &amp; SH isolated</b>, Megger the supply cable separately, and do not dismantle a new motor before NORD warranty review.</li>
 </ol>
-<p class="cl-sources">Primary references: <a href="https://www.nord.com" target="_blank" rel="noopener">NORD Drivesystems M7000 Motor Catalogue &amp; B 1000 / B 1091 Operating Instructions</a>; IEEE 43 (Insulation Resistance Testing of Electric Machinery); IEC 60034-1.</p>
+</details>
+<p class="cl-sources">Primary references: <a href="https://www.nord.com" target="_blank" rel="noopener">NORD Drivesystems M7000 Motor Catalogue &amp; B 1000 / B 1091 Operating Instructions</a>; IEEE 43 (Recommended Practice for Testing Insulation Resistance of Electric Machinery); IEC 60034-1.</p>
 <div class="cl-next"><button data-jump="43">Where motors fail ↗</button><button data-jump="45">Motor terminal wiring ↗</button><button data-jump="44">Wiring, cables and connectors ↗</button></div>`;
-function mdMountReading(){let panel=$('md-reading');if(!panel){panel=document.createElement('article');panel.id='md-reading';panel.className='cl-article';panel.setAttribute('aria-label','Motor insulation and earth-fault field guide');document.querySelector('.stage').after(panel);}return panel;}
-function mdApplyPreset(key){
- const p=mdPresets[key];if(!p)return;
- Object.assign(settings,{mdPreset:key,mdRU:p.rU,mdRV:p.rV,mdRW:p.rW,mdIrPE:p.irPE,mdIrUW:p.irUW,mdIrUV:p.irUV,mdIrVW:p.irVW,mdTestV:p.testV,mdLinksRemoved:p.linksRemoved,mdTfIsolated:p.tfIsolated,mdShIsolated:p.shIsolated,mdShV:p.shV,mdShW:p.shW});
- controls();draw();saveExplorer();
+function mdMountReading(){let panel=$('md-reading');if(!panel){panel=document.createElement('article');panel.id='md-reading';panel.setAttribute('aria-label','Motor insulation and electrical testing guide');document.querySelector('.stage').after(panel);}return panel;}
+function mdDrawInsulationLayers(c){
+ const m=mdBarrierModel(c);
+ let s='';
+ s+='<text x="34" y="42" fill="#b7f568" font-size="11" font-weight="600" letter-spacing="1.4">1 · STATOR INSULATION ARCHITECTURE (CROSS-SECTION &amp; TERMINAL BOARD)</text>';
+ s+='<text x="34" y="61" fill="#9fb4c8" font-size="12">Four physical barriers separate copper turns, phases, and earthed iron — each fails differently.</text>';
+ // Left: Stator Slot Cross-Section
+ s+='<rect x="34" y="78" width="440" height="376" rx="12" fill="#101f30" stroke="#294056"/>';
+ s+='<text x="52" y="100" fill="#d9eaf7" font-size="12" font-weight="650">Stator Slot Cross-Section (Iron Core = PE Earth)</text>';
+ // Laminated steel teeth (U-shaped slot)
+ s+='<path d="M90,122 L152,122 L152,374 L356,374 L356,122 L418,122 L418,412 L90,412 Z" fill="#23374b" stroke="#53728f" stroke-width="1.5"/>';
+ s+='<text x="254" y="398" text-anchor="middle" fill="#9fb4c8" font-size="11" font-weight="600">LAMINATED STATOR CORE (PE EARTH)</text>';
+ // Slot liner (Groundwall) - Barrier 1
+ const gwHot=c.barrier==='groundwall';
+ s+='<path d="M160,128 L160,366 L348,366 L348,128" fill="none" stroke="'+(gwHot?'#ff6b6b':'#f2c94c')+'" stroke-width="7" stroke-linejoin="round"/>';
+ s+='<text x="78" y="256" fill="'+(gwHot?'#ff8b8b':'#f2c94c')+'" font-size="10.5" font-weight="650">Slot</text><text x="78" y="270" fill="'+(gwHot?'#ff8b8b':'#f2c94c')+'" font-size="10.5" font-weight="650">liner</text>';
+ s+='<line x1="112" y1="260" x2="156" y2="260" stroke="'+(gwHot?'#ff6b6b':'#f2c94c')+'" stroke-width="1.4"/>';
+ // Upper coil group: Phase U (blue)
+ s+='<rect x="172" y="138" width="164" height="92" rx="8" fill="#122b44" stroke="#5ec2ff" stroke-width="1.4"/>';
+ for(let r=0;r<3;r++)for(let k=0;k<6;k++){
+  const cx=190+k*25,cy=156+r*26;
+  const enamelHit=c.barrier==='enamel'&&r===1&&(k===2||k===3);
+  s+='<circle cx="'+cx+'" cy="'+cy+'" r="9" fill="#d98245" stroke="'+(enamelHit?'#ff5f6d':'#5ec2ff')+'" stroke-width="'+(enamelHit?2.8:2)+'"/>';
+ }
+ s+='<text x="254" y="131" text-anchor="middle" fill="#79c8ff" font-size="11" font-weight="650">Phase U coil group (enamelled turns)</text>';
+ // Phase separator paper - Barrier 2
+ const sepHot=c.barrier==='separator';
+ s+='<rect x="168" y="242" width="172" height="12" rx="3" fill="'+(sepHot?'#ff5f6d':'#9fe870')+'" opacity="'+(sepHot?'.9':'.85')+'"/>';
+ s+='<text x="366" y="244" fill="'+(sepHot?'#ff8b8b':'#9fe870')+'" font-size="10.5" font-weight="650">Phase</text><text x="366" y="258" fill="'+(sepHot?'#ff8b8b':'#9fe870')+'" font-size="10.5" font-weight="650">separator</text>';
+ s+='<line x1="342" y1="248" x2="363" y2="248" stroke="'+(sepHot?'#ff6b6b':'#9fe870')+'" stroke-width="1.4"/>';
+ // Lower coil group: Phase W (violet)
+ s+='<rect x="172" y="264" width="164" height="92" rx="8" fill="#211c3d" stroke="#c5a3ff" stroke-width="1.4"/>';
+ for(let r=0;r<3;r++)for(let k=0;k<6;k++){
+  const cx=190+k*25,cy=282+r*26;
+  s+='<circle cx="'+cx+'" cy="'+cy+'" r="9" fill="#d98245" stroke="#c5a3ff" stroke-width="2"/>';
+ }
+ s+='<text x="254" y="349" text-anchor="middle" fill="#c5a3ff" font-size="11" font-weight="650">Phase W coil group</text>';
+ // Arc / breakdown overlays when appliedV >= withstandV
+ if(m.flashesOver&&c.barrier==='groundwall'){
+  s+='<path d="M190,334 L160,348 L148,360" fill="none" stroke="#ff5f6d" stroke-width="3.2"/>';
+  s+='<circle cx="160" cy="348" r="7" fill="#ff5f6d" opacity=".45"/>';
+  s+='<text x="254" y="436" text-anchor="middle" fill="#ff8b8b" font-size="11.5" font-weight="700">BREAKDOWN TO CORE (PE) AT '+c.appliedV+' V</text>';
+ }else if(m.flashesOver&&c.barrier==='separator'){
+  s+='<path d="M240,210 L254,248 L244,282" fill="none" stroke="#ff5f6d" stroke-width="3.2"/>';
+  s+='<circle cx="250" cy="248" r="8" fill="#ff5f6d" opacity=".45"/>';
+  s+='<text x="254" y="436" text-anchor="middle" fill="#ff8b8b" font-size="11.5" font-weight="700">PHASE-TO-PHASE LEAKAGE (U ↔ W) AT '+c.appliedV+' V</text>';
+ }else if(c.barrier==='enamel'){
+  s+='<path d="M240,182 L265,182" stroke="#ff5f6d" stroke-width="3.2"/>';
+  s+='<text x="254" y="436" text-anchor="middle" fill="#ffc475" font-size="11.5" font-weight="700">TURN-TO-TURN SHORT — DC MEGGER DOES NOT SEE THIS</text>';
+ }else if(c.barrier==='healthy'){
+  s+='<text x="254" y="436" text-anchor="middle" fill="#8de868" font-size="11.5" font-weight="650">ALL BARRIERS INTACT AT '+c.appliedV+' V</text>';
+ }else if(!m.flashesOver&&c.barrier!=='tracking'){
+  s+='<text x="254" y="436" text-anchor="middle" fill="#ffc475" font-size="11.5" font-weight="650">WEAKENED BARRIER — PASSES AT '+c.appliedV+' V, BREAKS DOWN ≥ '+m.barrier.withstandV+' V</text>';
+ }
+ // Right Top: Terminal Board (Barrier 4)
+ s+='<rect x="494" y="78" width="452" height="174" rx="12" fill="#101f30" stroke="'+(c.barrier==='tracking'?'#ff6b6b':'#294056')+'"/>';
+ s+='<text x="512" y="100" fill="#d9eaf7" font-size="12" font-weight="650">Barrier 4 · Terminal Board Surface Creepage</text>';
+ const bx=[580,720,860],by1=146,by2=210,bl1=['W2','U2','V2'],bl2=['U1','V1','W1'];
+ if(c.barrier==='tracking'){
+  s+='<path d="M580,146 Q650,124 720,146" fill="none" stroke="#ff5f6d" stroke-width="3.5" stroke-dasharray="5 3"/>';
+  s+='<text x="650" y="126" text-anchor="middle" fill="#ff8b8b" font-size="10.5" font-weight="700">Carbon track / moisture (kΩ)</text>';
+ }
+ for(let i=0;i<3;i++){
+  s+='<circle cx="'+bx[i]+'" cy="'+by1+'" r="14" fill="#172a3d" stroke="#79a3c4" stroke-width="2"/><text x="'+bx[i]+'" y="'+(by1+4)+'" text-anchor="middle" fill="#eef6fc" font-size="11" font-weight="700">'+bl1[i]+'</text>';
+  s+='<circle cx="'+bx[i]+'" cy="'+by2+'" r="14" fill="#172a3d" stroke="#79a3c4" stroke-width="2"/><text x="'+bx[i]+'" y="'+(by2+4)+'" text-anchor="middle" fill="#eef6fc" font-size="11" font-weight="700">'+bl2[i]+'</text>';
+ }
+ s+='<text x="512" y="242" fill="#9fb4c8" font-size="11">Always isolate terminal-board contamination before condemning internal stator windings.</text>';
+ // Right Bottom: Voltage vs Withstand Diagnostic Panel
+ s+='<rect x="494" y="268" width="452" height="186" rx="12" fill="#0f1d2c" stroke="'+(m.flashesOver?'#ff5f6d':c.barrier==='healthy'?'#8de868':'#ffc475')+'" stroke-width="1.5"/>';
+ s+='<text x="512" y="292" fill="#b7f568" font-size="10.5" font-weight="700" letter-spacing="1">STRESS VOLTAGE VS. BARRIER DETECTION</text>';
+ s+='<text x="512" y="316" fill="#edf4fa" font-size="14" font-weight="650">'+maEscape(m.barrier.label)+'</text>';
+ // Voltage bar
+ const vPct=Math.min(1,c.appliedV/1000),wPct=Math.min(1,m.barrier.withstandV/1000);
+ s+='<rect x="512" y="334" width="416" height="16" rx="8" fill="#0a1420" stroke="#294056"/>';
+ s+='<rect x="512" y="334" width="'+(416*vPct).toFixed(1)+'" height="16" rx="8" fill="'+(m.flashesOver?'#ff5f6d':'#5ec2ff')+'"/>';
+ if(m.barrier.withstandV<=1000){
+  const wx=512+416*wPct;
+  s+='<line x1="'+wx.toFixed(1)+'" y1="328" x2="'+wx.toFixed(1)+'" y2="356" stroke="#ffc475" stroke-width="2"/>';
+  s+='<text x="'+wx.toFixed(1)+'" y="370" text-anchor="middle" fill="#ffc475" font-size="10">Breakdown ~'+m.barrier.withstandV+' V</text>';
+ }
+ s+='<text x="512" y="394" fill="#9fb4c8" font-size="11.5">Applied test / peak voltage: <tspan fill="#eef6fc" font-weight="650">'+c.appliedV+' V</tspan>'+(c.appliedV<100?' (Multimeter — too low to stress insulation)':'')+'</text>';
+ s+='<text x="512" y="418" fill="#9fb4c8" font-size="11.5">Confirming test:</text>';
+ s+='<text x="512" y="436" fill="#cfe0ee" font-size="11.5" font-weight="600">'+maEscape(m.barrier.test)+'</text>';
+ return s;
+}
+function mdDrawIrPi(c){
+ const m=mdIrCurve(c);
+ const vCol=m.verdict==='pass'?'#8de868':m.verdict==='warn'||m.verdict==='low-v'?'#ffc475':'#ff5f6d';
+ let s='';
+ s+='<text x="34" y="42" fill="#b7f568" font-size="11" font-weight="600" letter-spacing="1.4">2 · INSULATION RESISTANCE (IR) &amp; POLARISATION INDEX (PI = R₁₀ / R₁)</text>';
+ s+='<text x="34" y="61" fill="#9fb4c8" font-size="12">DC test current = Capacitive (I_C) + Absorption (I_A) + Leakage (I_L). Dry insulation rises over time; damp insulation stays flat.</text>';
+ // Left: Equivalent Circuit of DC Megger Test
+ s+='<rect x="34" y="78" width="372" height="376" rx="12" fill="#101f30" stroke="#294056"/>';
+ s+='<text x="52" y="100" fill="#d9eaf7" font-size="12" font-weight="650">Three Currents During a DC Megger Test</text>';
+ // DC source
+ s+='<circle cx="88" cy="214" r="24" fill="#0b1623" stroke="#5ec2ff" stroke-width="2"/>';
+ s+='<text x="88" y="211" text-anchor="middle" fill="#79c8ff" font-size="11" font-weight="700">'+c.appliedV+' V</text>';
+ s+='<text x="88" y="224" text-anchor="middle" fill="#9fb4c8" font-size="9">DC</text>';
+ // Bus lines
+ s+='<path d="M88,190 L88,136 L340,136 M88,238 L88,292 L340,292" fill="none" stroke="#79a3c4" stroke-width="2"/>';
+ // Branch 1: Capacitive I_C
+ s+='<line x1="164" y1="136" x2="164" y2="196" stroke="#79c8ff" stroke-width="2"/><line x1="150" y1="196" x2="178" y2="196" stroke="#79c8ff" stroke-width="3"/>';
+ s+='<line x1="150" y1="208" x2="178" y2="208" stroke="#79c8ff" stroke-width="3"/><line x1="164" y1="208" x2="164" y2="292" stroke="#79c8ff" stroke-width="2"/>';
+ s+='<text x="164" y="128" text-anchor="middle" fill="#79c8ff" font-size="10.5" font-weight="650">I_C (sec)</text>';
+ // Branch 2: Absorption I_A
+ s+='<line x1="252" y1="136" x2="252" y2="176" stroke="#9fe870" stroke-width="2"/><rect x="236" y="176" width="32" height="58" rx="4" fill="#0b1623" stroke="#9fe870" stroke-width="2"/><line x1="252" y1="234" x2="252" y2="292" stroke="#9fe870" stroke-width="2"/>';
+ s+='<text x="252" y="209" text-anchor="middle" fill="#9fe870" font-size="10">Polar</text>';
+ s+='<text x="252" y="128" text-anchor="middle" fill="#9fe870" font-size="10.5" font-weight="650">I_A (min)</text>';
+ // Branch 3: Conductive Leakage I_L
+ const leakCol=c.irState==='healthy'?'#c5a3ff':c.irState==='damp'?'#ffc475':'#ff5f6d';
+ s+='<line x1="340" y1="136" x2="340" y2="176" stroke="'+leakCol+'" stroke-width="'+(c.irState==='carbon'?3.2:2)+'"/><rect x="324" y="176" width="32" height="58" rx="4" fill="#0b1623" stroke="'+leakCol+'" stroke-width="2"/><line x1="340" y1="234" x2="340" y2="292" stroke="'+leakCol+'" stroke-width="'+(c.irState==='carbon'?3.2:2)+'"/>';
+ s+='<text x="340" y="209" text-anchor="middle" fill="'+leakCol+'" font-size="10">Leak</text>';
+ s+='<text x="340" y="128" text-anchor="middle" fill="'+leakCol+'" font-size="10.5" font-weight="650">I_L (steady)</text>';
+ // Readout cards
+ s+='<rect x="52" y="314" width="160" height="58" rx="8" fill="#0a1420" stroke="#22364a"/>';
+ s+='<text x="64" y="334" fill="#9fb4c8" font-size="10.5">1-min IR (NORD B 1000)</text>';
+ s+='<text x="64" y="358" fill="'+vCol+'" font-size="18" font-weight="700">'+mdFormatOhm(m.r1)+'</text>';
+ s+='<rect x="224" y="314" width="164" height="58" rx="8" fill="#0a1420" stroke="#22364a"/>';
+ s+='<text x="236" y="334" fill="#9fb4c8" font-size="10.5">Polarisation Index (R₁₀/R₁)</text>';
+ s+='<text x="236" y="358" fill="'+vCol+'" font-size="18" font-weight="700">'+m.pi.toFixed(2)+'</text>';
+ s+='<text x="52" y="396" fill="#cfe0ee" font-size="11">'+(c.appliedV<100?'Low-voltage DMM: cannot qualify insulation.':m.verdict==='pass'?'Dry, healthy insulation (>200 MΩ new, PI ≥ 2.0).':m.verdict==='warn'?'Marginal / damp: PI flattens; dry out and re-test.':'Insulation failure: high steady leakage I_L dominates.')+'</text>';
+ s+='<text x="52" y="418" fill="#9fb4c8" font-size="10.5">Always discharge windings to PE after DC testing.</text>';
+ // Right: 10-minute IR(t) Plot (log Y axis: 0.1 MΩ to 1000 MΩ)
+ s+='<rect x="424" y="78" width="522" height="376" rx="12" fill="#101f30" stroke="#294056"/>';
+ s+='<text x="444" y="100" fill="#d9eaf7" font-size="12" font-weight="650">Measured Resistance R(t) over 10 Minutes (Log Scale)</text>';
+ const gx=486,gy=122,gw=434,gh=272;
+ const yLog=v=>{const lv=Math.log10(maClamp(v,.1,1000));return gy+gh-((lv-(-1))/4)*gh;};
+ const xLin=t=>gx+((t-0.5)/9.5)*gw;
+ [0.1,1,10,100,1000].forEach(val=>{
+  const y=yLog(val);
+  s+='<line x1="'+gx+'" y1="'+y.toFixed(1)+'" x2="'+(gx+gw)+'" y2="'+y.toFixed(1)+'" stroke="#22364a" stroke-dasharray="3 3"/>';
+  s+='<text x="'+(gx-8)+'" y="'+(y+4).toFixed(1)+'" text-anchor="end" fill="#8fa7be" font-size="10">'+(val>=1?val+' MΩ':'100 kΩ')+'</text>';
+ });
+ // 200 MΩ NORD B 1000 new-motor line
+ const y200=yLog(200);
+ s+='<line x1="'+gx+'" y1="'+y200.toFixed(1)+'" x2="'+(gx+gw)+'" y2="'+y200.toFixed(1)+'" stroke="#8de868" stroke-width="1.2" stroke-dasharray="6 4"/>';
+ s+='<text x="'+(gx+gw-4)+'" y="'+(y200-5).toFixed(1)+'" text-anchor="end" fill="#8de868" font-size="10">NORD B 1000 new/repaired (&gt;200 MΩ)</text>';
+ [1,2,4,6,8,10].forEach(tm=>{
+  const x=xLin(tm);
+  s+='<line x1="'+x.toFixed(1)+'" y1="'+gy+'" x2="'+x.toFixed(1)+'" y2="'+(gy+gh)+'" stroke="#1b2d40"/>';
+  s+='<text x="'+x.toFixed(1)+'" y="'+(gy+gh+16)+'" text-anchor="middle" fill="#8fa7be" font-size="10">'+tm+' min</text>';
+ });
+ const pathD=m.pts.map((p,i)=>(i===0?'M':'L')+xLin(p.t).toFixed(1)+','+yLog(p.rMohm).toFixed(1)).join(' ');
+ s+='<path d="'+pathD+'" fill="none" stroke="'+vCol+'" stroke-width="3"/>';
+ // Highlight 1 min and 10 min dots
+ s+='<circle cx="'+xLin(1).toFixed(1)+'" cy="'+yLog(m.r1).toFixed(1)+'" r="5" fill="'+vCol+'" stroke="#0b1623" stroke-width="1.5"/>';
+ s+='<circle cx="'+xLin(10).toFixed(1)+'" cy="'+yLog(m.r10).toFixed(1)+'" r="5" fill="'+vCol+'" stroke="#0b1623" stroke-width="1.5"/>';
+ s+='<text x="'+(gx+gw/2)+'" y="432" text-anchor="middle" fill="#9fb4c8" font-size="11">PI = R(10 min) / R(1 min) · Dry ≥ 2.0 · Marginal 1.5–2.0 · Damp/damaged &lt; 1.5</text>';
+ return s;
+}
+function mdDrawWindingBalance(c){
+ const m=mdWindingModel(c);
+ const colStatus=m.spreadPct<=2?'#8de868':m.spreadPct<=5?'#ffc475':'#ff5f6d';
+ let s='';
+ s+='<text x="34" y="42" fill="#b7f568" font-size="11" font-weight="600" letter-spacing="1.4">3 · WINDING RESISTANCE BALANCE &amp; 4-WIRE KELVIN MEASUREMENT</text>';
+ s+='<text x="34" y="61" fill="#9fb4c8" font-size="12">Sub-ohm motor coils need 4-wire Kelvin sensing so probe resistance does not hide shorts or mimic bad joints.</text>';
+ // Left: 2-wire vs 4-wire diagram
+ s+='<rect x="34" y="78" width="444" height="376" rx="12" fill="#101f30" stroke="#294056"/>';
+ s+='<text x="52" y="100" fill="#d9eaf7" font-size="12" font-weight="650">'+(c.wireMode==='kelvin'?'4-Wire Kelvin Milliohmmeter (Accurate < 1 Ω)':'2-Wire Multimeter (Probe Resistance Adds Error)')+'</text>';
+ // Motor coil in centre
+ s+='<rect x="190" y="196" width="132" height="58" rx="8" fill="#0b1623" stroke="#79c8ff" stroke-width="2"/>';
+ s+='<text x="256" y="220" text-anchor="middle" fill="#79c8ff" font-size="12" font-weight="700">Phase U Coil</text>';
+ s+='<text x="256" y="239" text-anchor="middle" fill="#cfe0ee" font-size="11">True R = '+m.trueR.U.toFixed(2)+' Ω</text>';
+ if(c.wireMode==='dmm'){
+  // Lead resistors in series
+  s+='<rect x="92" y="212" width="64" height="24" rx="4" fill="#3a2312" stroke="#ffc475"/><text x="124" y="228" text-anchor="middle" fill="#ffd99b" font-size="10">Lead 0.12Ω</text>';
+  s+='<rect x="356" y="212" width="64" height="24" rx="4" fill="#3a2312" stroke="#ffc475"/><text x="388" y="228" text-anchor="middle" fill="#ffd99b" font-size="10">Lead 0.12Ω</text>';
+  s+='<path d="M58,150 L58,224 L92,224 M156,224 L190,224 M322,224 L356,224 M420,224 L450,224 L450,150 L58,150" fill="none" stroke="#ffc475" stroke-width="2"/>';
+  s+='<rect x="194" y="132" width="124" height="34" rx="6" fill="#0b1623" stroke="#ffc475"/><text x="256" y="153" text-anchor="middle" fill="#ffd99b" font-size="11.5" font-weight="700">DMM: '+m.measR.U.toFixed(2)+' Ω</text>';
+  s+='<text x="256" y="302" text-anchor="middle" fill="#ffc475" font-size="11.5">2-wire meter measures R_coil + 2 × R_lead (+0.24 Ω error)</text>';
+ }else{
+  // Force I+ / I- outer loop + Sense V+ / V- inner loop
+  s+='<path d="M74,142 L74,225 L190,225 M322,225 L438,225 L438,142 L74,142" fill="none" stroke="#79c8ff" stroke-width="2.2"/>';
+  s+='<path d="M190,225 L190,298 L322,298 L322,225" fill="none" stroke="#8de868" stroke-width="2" stroke-dasharray="5 3"/>';
+  s+='<rect x="194" y="124" width="124" height="34" rx="6" fill="#0b1623" stroke="#79c8ff"/><text x="256" y="145" text-anchor="middle" fill="#79c8ff" font-size="11" font-weight="700">Force I+ / I−</text>';
+  s+='<rect x="194" y="280" width="124" height="34" rx="6" fill="#0b1623" stroke="#8de868"/><text x="256" y="301" text-anchor="middle" fill="#8de868" font-size="11" font-weight="700">Sense V: '+m.measR.U.toFixed(2)+' Ω</text>';
+  s+='<text x="256" y="344" text-anchor="middle" fill="#8de868" font-size="11.5">Sense leads draw ~0 A → lead resistance drops out completely</text>';
+ }
+ s+='<rect x="52" y="366" width="408" height="72" rx="8" fill="#0a1420" stroke="#22364a"/>';
+ s+='<text x="66" y="388" fill="#b7f568" font-size="10.5" font-weight="700">INTERPRETING SINGLE-PHASE DEVIATION</text>';
+ s+='<text x="66" y="408" fill="#cfe0ee" font-size="11">• Higher Ω on one phase (+ΔR): loose/burnt lug, bad crimp, broken strand.</text>';
+ s+='<text x="66" y="426" fill="#cfe0ee" font-size="11">• Lower Ω on one phase (−ΔR): turn-to-turn short bypassing copper turns.</text>';
+ // Right: 3-Phase Balance Bar Chart + Symmetric Leak Proof
+ s+='<rect x="494" y="78" width="452" height="376" rx="12" fill="#101f30" stroke="#294056"/>';
+ s+='<text x="512" y="100" fill="#d9eaf7" font-size="12" font-weight="650">Measured Phase Resistances (U1–U2, V1–V2, W1–W2)</text>';
+ const phases=[['Phase U',m.measR.U,'#79c8ff'],['Phase V',m.measR.V,'#9fe870'],['Phase W',m.measR.W,'#c5a3ff']];
+ phases.forEach(([nm,val,col],idx)=>{
+  const y=132+idx*54,w=Math.min(280,(val/1.5)*280);
+  s+='<text x="512" y="'+(y+16)+'" fill="#cfe0ee" font-size="12" font-weight="600">'+nm+'</text>';
+  s+='<rect x="586" y="'+y+'" width="280" height="24" rx="5" fill="#0a1420" stroke="#22364a"/>';
+  s+='<rect x="586" y="'+y+'" width="'+w.toFixed(1)+'" height="24" rx="5" fill="'+col+'" opacity=".85"/>';
+  s+='<text x="876" y="'+(y+17)+'" fill="#eef6fc" font-size="12" font-weight="700">'+val.toFixed(2)+' Ω</text>';
+ });
+ s+='<rect x="512" y="304" width="416" height="132" rx="8" fill="#0a1420" stroke="'+colStatus+'" stroke-width="1.3"/>';
+ s+='<text x="526" y="326" fill="'+colStatus+'" font-size="12" font-weight="700">Measured spread: '+m.spreadPct.toFixed(1)+'% (True coil spread: '+m.trueSpreadPct.toFixed(1)+'%)</text>';
+ if(c.coilFault==='pp-leak'){
+  s+='<text x="526" y="350" fill="#ff9ca4" font-size="11.5" font-weight="650">Phase-to-phase leakage path active (2.75 kΩ between U &amp; W):</text>';
+  s+='<text x="526" y="370" fill="#cfe0ee" font-size="11">• U2–W1 reads '+(m.u2w1/1000).toFixed(2)+' kΩ &nbsp;·&nbsp; W2–U1 reads '+(m.w2u1/1000).toFixed(2)+' kΩ</text>';
+  s+='<text x="526" y="390" fill="#9fb4c8" font-size="11">Because coil resistance (&lt;1 Ω) is tiny next to 2,750 Ω, a single leakage</text>';
+  s+='<text x="526" y="406" fill="#9fb4c8" font-size="11">path between U and W reads identically from either terminal end.</text>';
+ }else{
+  s+='<text x="526" y="352" fill="#cfe0ee" font-size="11.5">'+(m.trueSpreadPct<=2?'Healthy balance (≤ 2% tolerance across three identical windings).':c.coilFault==='high-joint'?'Elevated resistance on U points to a poor lug, crimp or damaged strand.':'Reduced resistance on U indicates shorted turns within phase U.')+'</text>';
+  s+='<text x="526" y="378" fill="#9fb4c8" font-size="11">'+(c.wireMode==='dmm'?'Notice how +0.24 Ω of DMM lead error masks the true percentage spread!':'4-wire Kelvin sensing isolates the true winding spread accurately.')+'</text>';
+ }
+ return s;
+}
+function mdDrawDriveEarth(c){
+ const m=mdEarthSafetyModel(c);
+ let s='';
+ s+='<text x="34" y="42" fill="#b7f568" font-size="11" font-weight="600" letter-spacing="1.4">4 · VFD EARTH-FAULT DETECTION &amp; AUXILIARY CIRCUIT ISOLATION (TF / SH)</text>';
+ s+='<text x="34" y="61" fill="#9fb4c8" font-size="12">Follow zero-sequence current (I_U + I_V + I_W) from inverter to motor — and protect TF &amp; SH during Megger testing.</text>';
+ // Left: VFD + CT Summing Core
+ s+='<rect x="34" y="80" width="218" height="224" rx="12" fill="#101f30" stroke="'+(m.tripsEarth?'#ff5f6d':'#294056')+'" stroke-width="1.6"/>';
+ s+='<text x="50" y="102" fill="#d9eaf7" font-size="12" font-weight="650">Frequency Inverter (VFD)</text>';
+ s+='<rect x="50" y="114" width="186" height="44" rx="7" fill="#0b1623" stroke="#294056"/>';
+ s+='<text x="143" y="133" text-anchor="middle" fill="#9fb4c8" font-size="10.5">DC Bus ~560–970 V PWM</text>';
+ s+='<text x="143" y="149" text-anchor="middle" fill="'+(m.tripsEarth?'#ff7a7a':'#8de868')+'" font-size="11" font-weight="700">'+(m.tripsEarth?'TRIP: EARTH / SHORT':'NORMAL: ΣI = 0')+'</text>';
+ // Summing CT ring
+ s+='<ellipse cx="143" cy="212" rx="64" ry="34" fill="none" stroke="'+(m.zeroSeqFault?'#ff5f6d':m.combinedTrip?'#ffc475':'#8de868')+'" stroke-width="3"/>';
+ s+='<text x="143" y="208" text-anchor="middle" fill="#eef6fc" font-size="11" font-weight="700">I_U + I_V + I_W</text>';
+ s+='<text x="143" y="224" text-anchor="middle" fill="'+(m.zeroSeqFault?'#ff8b8b':m.combinedTrip?'#ffd99b':'#8de868')+'" font-size="10.5">'+(m.zeroSeqFault?'≠ 0 (returns via PE)':m.combinedTrip?'= 0, but I_peak trips':'= 0 (balanced)')+'</text>';
+ s+='<text x="50" y="286" fill="#9fb4c8" font-size="10.5">Disconnected motor IR: <tspan fill="'+(m.motorIrPe<5?'#ff7a7a':'#8de868')+'" font-weight="700">'+mdFormatOhm(m.motorIrPe)+'</tspan></text>';
+ // Middle: Motor Cable + PE return
+ s+='<rect x="276" y="128" width="236" height="128" rx="10" fill="#0c1826" stroke="#294056"/>';
+ s+='<text x="394" y="148" text-anchor="middle" fill="#9fb4c8" font-size="11" font-weight="600">Shielded Motor Cable (U, V, W, PE)</text>';
+ s+='<line x1="252" y1="170" x2="534" y2="170" stroke="#79c8ff" stroke-width="2.5"/>';
+ s+='<line x1="252" y1="194" x2="534" y2="194" stroke="#9fe870" stroke-width="2.5"/>';
+ s+='<line x1="252" y1="218" x2="534" y2="218" stroke="#c5a3ff" stroke-width="2.5"/>';
+ s+='<line x1="252" y1="242" x2="534" y2="242" stroke="'+(m.zeroSeqFault?'#ff5f6d':'#f2c94c')+'" stroke-width="'+(m.zeroSeqFault?3.2:2)+'" stroke-dasharray="6 3"/>';
+ s+='<text x="394" y="272" text-anchor="middle" fill="'+(m.zeroSeqFault?'#ff8b8b':'#9fb4c8')+'" font-size="10.5">'+(m.zeroSeqFault?'Fault current returns through PE / shield → CT imbalance':'No earth return current on PE')+'</text>';
+ if(c.vfdFault==='cable-pe'){
+  s+='<path d="M394,170 L394,242" stroke="#ff5f6d" stroke-width="3.5"/><circle cx="394" cy="206" r="8" fill="#ff5f6d" opacity=".45"/>';
+  s+='<text x="394" y="120" text-anchor="middle" fill="#ff8b8b" font-size="11" font-weight="700">CABLE EARTH FAULT (Motor tests &gt;999 MΩ!)</text>';
+ }
+ // Right: Motor Terminal Box + Auxiliaries
+ s+='<rect x="534" y="80" width="412" height="224" rx="12" fill="#101f30" stroke="#294056"/>';
+ s+='<text x="552" y="102" fill="#d9eaf7" font-size="12" font-weight="650">Motor Terminal Box (U/V/W, TF &amp; SH)</text>';
+ // Main terminal posts
+ s+='<rect x="552" y="116" width="184" height="106" rx="8" fill="#0b1623" stroke="#30495e"/>';
+ s+='<text x="644" y="136" text-anchor="middle" fill="#9fb4c8" font-size="10.5">Main Windings '+(c.linksRemoved?'(Links Removed)':'(LINKS FITTED)')+'</text>';
+ if(!c.linksRemoved)s+='<line x1="582" y1="158" x2="706" y2="158" stroke="#ff9f43" stroke-width="7" stroke-linecap="round"/>';
+ [['W2',582,158],['U2',644,158],['V2',706,158],['U1',582,202],['V1',644,202],['W1',706,202]].forEach(([lb,x,y])=>{
+  s+='<circle cx="'+x+'" cy="'+y+'" r="11" fill="#172a3d" stroke="#79a3c4" stroke-width="1.6"/><text x="'+x+'" y="'+(y+3.5)+'" text-anchor="middle" fill="#eef6fc" font-size="9.5" font-weight="700">'+lb+'</text>';
+ });
+ if(c.vfdFault==='pp-arc'){
+  s+='<path d="M582,158 Q613,136 644,158" fill="none" stroke="#ff5f6d" stroke-width="3"/><text x="644" y="244" text-anchor="middle" fill="#ff8b8b" font-size="10.5" font-weight="700">U–W flashover / combined VFD trip</text>';
+ }else if(c.vfdFault==='motor-pe'){
+  s+='<path d="M582,202 L556,238" stroke="#ff5f6d" stroke-width="3"/><text x="644" y="244" text-anchor="middle" fill="#ff8b8b" font-size="10.5" font-weight="700">Stator-to-PE breakdown</text>';
+ }
+ // Aux block: TF and SH
+ const tfBad=c.testV>=250&&!c.tfIsolated;
+ s+='<rect x="748" y="116" width="182" height="78" rx="8" fill="'+(tfBad?'#3b121a':'#0b1623')+'" stroke="'+(tfBad?'#ff5f6d':c.tfIsolated?'#4c8f56':'#d99b42')+'" stroke-width="1.5"/>';
+ s+='<text x="760" y="136" fill="'+(tfBad?'#ff9ca4':'#e6f1fa')+'" font-size="11" font-weight="700">TF · PTC Thermistor</text>';
+ s+='<text x="760" y="155" fill="'+(tfBad?'#ffc1c6':'#9fb4c8')+'" font-size="10">'+(c.tfIsolated?'Isolated (safe for Megger)':tfBad?'DANGER: '+c.testV+' V destroys PTC!':'Connected — isolate first')+'</text>';
+ s+='<text x="760" y="176" fill="#8fa7be" font-size="9.5">Solid-state sensor in windings</text>';
+ const shWarn=c.testV>=500&&!c.shIsolated;
+ s+='<rect x="748" y="206" width="182" height="82" rx="8" fill="'+(shWarn?'#33240f':'#0b1623')+'" stroke="'+(shWarn?'#ffc475':c.shIsolated?'#4c8f56':'#d99b42')+'" stroke-width="1.5"/>';
+ s+='<text x="760" y="226" fill="'+(shWarn?'#ffd99b':'#e6f1fa')+'" font-size="11" font-weight="700">SH · Heater (1HE1–1HE2)</text>';
+ s+='<text x="760" y="245" fill="#9fb4c8" font-size="10">'+c.shV+' V / '+c.shW+' W → R ≈ '+Math.round(m.shOhm)+' Ω</text>';
+ s+='<text x="760" y="264" fill="'+(shWarn?'#ffe4b5':'#8fa7be')+'" font-size="9.5">'+(c.shIsolated?'Isolated · Never run with motor':'Connected — isolate before 500V DC')+'</text>';
+ // Bottom: Safety & Isolation Interlock Banner
+ const hasStop=m.warnings.some(w=>w.level==='stop');
+ const banCol=hasStop?'#ff5f6d':m.warnings.length?'#ffc475':'#8de868';
+ s+='<rect x="34" y="324" width="912" height="130" rx="12" fill="#0f1d2c" stroke="'+banCol+'" stroke-width="1.5"/>';
+ s+='<text x="54" y="348" fill="'+banCol+'" font-size="11" font-weight="700" letter-spacing="1">'+(hasStop?'SAFETY INTERLOCK · DO NOT APPLY DC TEST VOLTAGE':m.warnings.length?'TESTING CAUTION':'TEST SETUP SAFE (NORD B 1000)')+'</text>';
+ const notes=m.warnings.length?m.warnings.map(w=>w.text):[
+  'Links removed, TF (PTC) isolated, and SH (1HE1–1HE2) isolated for '+(c.testV===0?'DMM':c.testV+' V DC')+' testing.',
+  'Always test the disconnected motor AND the supply cable separately when investigating a VFD earth-fault trip.',
+  'Discharge windings to PE immediately after DC Meggering; never Megger inside an ATEX hazardous zone.'
+ ];
+ notes.slice(0,3).forEach((ln,i)=>{
+  s+='<text x="54" y="'+(374+i*24)+'" fill="'+(m.warnings.length?'#ffe0b2':'#cfe0ee')+'" font-size="12">• '+maEscape(ln)+'</text>';
+ });
+ return s;
 }
 function mdDraw(){
- const ev=mdEvaluate(settings),c=ev.config;
- const colMap={pass:'#8de868',warn:'#ffc475',fail:'#ff7a7a',stop:'#ff5f6d'};
- const statusCol=colMap[ev.status]||'#8bd6ff';
- let s='';
- s+='<rect x="14" y="14" width="952" height="462" rx="14" fill="#0b1623" stroke="#24384c" stroke-width="1.5"/>';
- // Left: Motor Terminal Box & Stator Windings
- s+='<text x="34" y="42" fill="#b7f568" font-size="11" font-weight="600" letter-spacing="1.4">TERMINAL BOX &amp; STATOR INSULATION MAP</text>';
- s+='<text x="34" y="61" fill="#9fb4c8" font-size="12">IEC 6-post board (W2 U2 V2 / U1 V1 W1) · Auxiliaries TF (PTC) &amp; SH (1HE1–1HE2)</text>';
- // Stator frame / PE housing
- s+='<rect x="34" y="78" width="468" height="278" rx="12" fill="#101f30" stroke="'+(ev.peStatus==='fail'?'#ff6b6b':'#2c465e')+'" stroke-width="'+(ev.peStatus==='fail'?2.5:1.5)+'" stroke-dasharray="6 4"/>';
- s+='<text x="48" y="98" fill="'+(ev.peStatus==='fail'?'#ff8b8b':'#8fb0c9')+'" font-size="11" font-weight="600">STATOR FRAME / PE EARTH ('+mdFormatOhm(c.irPE)+')</text>';
- // Terminal posts coordinates
- const cols=[120,248,376],topY=136,botY=286;
- const topLabels=['W2','U2','V2'],botLabels=['U1','V1','W1'];
- // Coil paths: U1(120,286)->U2(248,136), V1(248,286)->V2(376,136), W1(376,286)->W2(120,136)
- const coils=[
-  {name:'U',x1:120,y1:286,x2:248,y2:136,r:c.rU,col:ev.rStatus!=='pass'&&ev.highPhase==='U'?'#ffc475':'#79c8ff'},
-  {name:'V',x1:248,y1:286,x2:376,y2:136,r:c.rV,col:ev.rStatus!=='pass'&&ev.highPhase==='V'?'#ffc475':'#9fe870'},
-  {name:'W',x1:376,y1:286,x2:120,y2:136,r:c.rW,col:ev.rStatus!=='pass'&&ev.highPhase==='W'?'#ffc475':'#c5a3ff'}
- ];
- for(const k of coils){
-  const mx=(k.x1+k.x2)/2,my=(k.y1+k.y2)/2;
-  s+='<path d="M'+k.x1+','+k.y1+' Q'+mx+','+(my+(k.name==='W'?36:-22))+' '+k.x2+','+k.y2+'" fill="none" stroke="'+k.col+'" stroke-width="3.2" opacity=".9"/>';
-  const lx=k.name==='U'?166:k.name==='V'?330:248,ly=k.name==='W'?246:202;
-  s+='<rect x="'+(lx-34)+'" y="'+(ly-12)+'" width="68" height="22" rx="6" fill="#0b1623" stroke="'+k.col+'" stroke-width="1"/>';
-  s+='<text x="'+lx+'" y="'+(ly+3)+'" text-anchor="middle" fill="'+k.col+'" font-size="11" font-weight="600">'+k.name+': '+k.r.toFixed(2)+' Ω</text>';
- }
- // Star/delta links warning overlay if not removed
- if(!c.linksRemoved){
-  s+='<line x1="120" y1="136" x2="376" y2="136" stroke="#ff9f43" stroke-width="8" stroke-linecap="round" opacity=".85"/>';
-  s+='<text x="248" y="119" text-anchor="middle" fill="#ffc475" font-size="11" font-weight="700">STAR LINK STILL FITTED</text>';
- }
- // Fault bridge U-W
- if(c.irUW<5){
-  s+='<path d="M248,136 C206,108 164,108 120,136" fill="none" stroke="#ff5f6d" stroke-width="3" stroke-dasharray="5 4"/>';
-  s+='<rect x="142" y="98" width="84" height="20" rx="5" fill="#3a1219" stroke="#ff5f6d"/>';
-  s+='<text x="184" y="112" text-anchor="middle" fill="#ff9ca4" font-size="10.5" font-weight="700">U–W: '+mdFormatOhm(c.irUW)+'</text>';
- }
- // Earth fault arc
- if(c.irPE<5){
-  s+='<path d="M120,286 L62,332" stroke="#ff5f6d" stroke-width="3" stroke-dasharray="4 3"/>';
-  s+='<rect x="44" y="314" width="114" height="20" rx="5" fill="#3a1219" stroke="#ff5f6d"/>';
-  s+='<text x="101" y="328" text-anchor="middle" fill="#ff9ca4" font-size="10.5" font-weight="700">EARTH: '+mdFormatOhm(c.irPE)+'</text>';
- }
- // Terminal posts
- for(let i=0;i<3;i++){
-  s+='<circle cx="'+cols[i]+'" cy="'+topY+'" r="15" fill="#172a3d" stroke="#79a3c4" stroke-width="2"/>';
-  s+='<text x="'+cols[i]+'" y="'+(topY+4)+'" text-anchor="middle" fill="#eef6fc" font-size="11" font-weight="700">'+topLabels[i]+'</text>';
-  s+='<circle cx="'+cols[i]+'" cy="'+botY+'" r="15" fill="#172a3d" stroke="#79a3c4" stroke-width="2"/>';
-  s+='<text x="'+cols[i]+'" y="'+(botY+4)+'" text-anchor="middle" fill="#eef6fc" font-size="11" font-weight="700">'+botLabels[i]+'</text>';
- }
- // Auxiliary Terminal Block: TF (PTC) & SH (Standstill Heating)
- s+='<rect x="34" y="370" width="468" height="88" rx="10" fill="#101f30" stroke="#2c465e" stroke-width="1.3"/>';
- s+='<text x="48" y="390" fill="#8bd6ff" font-size="11" font-weight="600" letter-spacing=".8">AUXILIARY TERMINALS (NORD TF &amp; SH OPTIONS)</text>';
- const tfBad=c.testV>=250&&!c.tfIsolated;
- s+='<rect x="48" y="400" width="212" height="46" rx="7" fill="'+(tfBad?'#3b121a':'#0c1826')+'" stroke="'+(tfBad?'#ff5f6d':c.tfIsolated?'#4c8f56':'#d99b42')+'" stroke-width="1.4"/>';
- s+='<text x="60" y="418" fill="'+(tfBad?'#ff9ca4':'#e6f1fa')+'" font-size="11.5" font-weight="600">TF · PTC Thermistor</text>';
- s+='<text x="60" y="436" fill="'+(tfBad?'#ffc1c6':'#9fb4c8')+'" font-size="10.5">'+(c.tfIsolated?'Isolated — safe for DC Megger':tfBad?'DANGER: '+c.testV+' V destroys PTC!':'Connected (isolate before Megger)')+'</text>';
- const shWarn=!c.shIsolated&&(c.testV>=500||ev.shMatch);
- s+='<rect x="274" y="400" width="214" height="46" rx="7" fill="'+(shWarn?'#33240f':'#0c1826')+'" stroke="'+(shWarn?'#ffc475':c.shIsolated?'#4c8f56':'#d99b42')+'" stroke-width="1.4"/>';
- s+='<text x="286" y="418" fill="'+(shWarn?'#ffd99b':'#e6f1fa')+'" font-size="11.5" font-weight="600">SH · Heater (1HE1–1HE2)</text>';
- s+='<text x="286" y="436" fill="'+(shWarn?'#ffe4b5':'#9fb4c8')+'" font-size="10.5">'+c.shV+' V / '+c.shW+' W ≈ '+Math.round(ev.shOhm)+' Ω · '+(c.shIsolated?'Isolated':'Connected')+'</text>';
- // Right Panel: Diagnostic Verdict & Test Readings
- s+='<rect x="520" y="30" width="428" height="428" rx="12" fill="#0f1d2c" stroke="'+statusCol+'" stroke-width="1.6"/>';
- s+='<rect x="536" y="46" width="114" height="22" rx="11" fill="'+statusCol+'" opacity=".18"/>';
- s+='<text x="593" y="61" text-anchor="middle" fill="'+statusCol+'" font-size="11" font-weight="700" letter-spacing="1">'+ev.status.toUpperCase()+'</text>';
- s+='<text x="932" y="61" text-anchor="end" fill="#9fb4c8" font-size="11.5">Instrument: '+(c.testV===0?'DMM (low V)':c.testV+' V DC Megger')+'</text>';
- // Headline wrapped cleanly
- const hWords=ev.headline.split(' '),hLines=[];let cur='';
- for(const w of hWords){if((cur+' '+w).trim().length>38){hLines.push(cur);cur=w;}else cur=(cur+' '+w).trim();}
- if(cur)hLines.push(cur);
- hLines.slice(0,2).forEach((ln,idx)=>{s+='<text x="536" y="'+(92+idx*21)+'" fill="#f1f7fc" font-size="15.5" font-weight="650">'+maEscape(ln)+'</text>';});
- // Metric grid
- const rows=[
-  ['Winding balance',ev.rSpreadPct.toFixed(1)+'% spread (max '+ev.highPhase+')',ev.rStatus],
-  ['Phase to Earth (PE)',mdFormatOhm(c.irPE)+' (new >200 MΩ)',ev.peStatus],
-  ['Phase U – Phase W',mdFormatOhm(c.irUW)+' (U2–W1 & W2–U1)',c.irUW>=200?'pass':c.irUW>=5?'warn':'fail'],
-  ['Phase U – Phase V',mdFormatOhm(c.irUV),c.irUV>=200?'pass':c.irUV>=5?'warn':'fail'],
-  ['Phase V – Phase W',mdFormatOhm(c.irVW),c.irVW>=200?'pass':c.irVW>=5?'warn':'fail']
- ];
- rows.forEach(([k,v,st],idx)=>{
-  const y=144+idx*34;
-  s+='<rect x="536" y="'+y+'" width="396" height="28" rx="6" fill="#0a1420" stroke="#22364a"/>';
-  s+='<text x="548" y="'+(y+18)+'" fill="#9fb4c8" font-size="11.5">'+maEscape(k)+'</text>';
-  s+='<text x="920" y="'+(y+18)+'" text-anchor="end" fill="'+(colMap[st]||'#e6f1fa')+'" font-size="11.5" font-weight="650">'+maEscape(v)+'</text>';
- });
- // Warnings / Next Action box
- const boxY=324;
- s+='<rect x="536" y="'+boxY+'" width="396" height="118" rx="8" fill="#0a1420" stroke="#294056"/>';
- s+='<text x="548" y="'+(boxY+20)+'" fill="#b7f568" font-size="10.5" font-weight="700" letter-spacing="1">'+(ev.warnings.length?'SAFETY &amp; INSTRUMENT CHECKS':'FIRST CONFIRMING ACTIONS')+'</text>';
- const bullets=(ev.warnings.length?ev.warnings.map(w=>w.text):ev.nextSteps).slice(0,3);
- let by=boxY+38;
- for(const b of bullets){
-  const bw=b.split(' '),bl=[];let bc='';
-  for(const w of bw){if((bc+' '+w).trim().length>54){bl.push(bc);bc=w;}else bc=(bc+' '+w).trim();}
-  if(bc)bl.push(bc);
-  bl.slice(0,2).forEach((ln,i)=>{
-   s+='<text x="548" y="'+by+'" fill="'+(ev.warnings.length?'#ffd294':'#cfe0ee')+'" font-size="11">'+(i===0?'• ':'  ')+maEscape(ln)+'</text>';
-   by+=14;
-  });
-  by+=3;
- }
+ const c=mdConfig(settings);
+ let s='<rect x="14" y="14" width="952" height="462" rx="14" fill="#0b1623" stroke="#24384c" stroke-width="1.5"/>';
+ if(c.view==='insulation-layers')s+=mdDrawInsulationLayers(c);
+ else if(c.view==='ir-pi')s+=mdDrawIrPi(c);
+ else if(c.view==='winding-balance')s+=mdDrawWindingBalance(c);
+ else s+=mdDrawDriveEarth(c);
  S.setAttribute('viewBox','0 0 980 490');
  S.innerHTML=s;
 }
@@ -12219,45 +12406,53 @@ maRegister(49,{
  slug:'motor-testing',
  nav:'Motor testing',
  title:'Motor insulation, winding resistance & earth-fault testing',
- sub:'Diagnose phase-to-phase faults, winding unbalance, TF/SH auxiliary traps, and why a >999 MΩ earth reading can still trip a drive.',
- idea:'A drive grounding error does not guarantee a low-voltage earth fault inside the motor. Remove star/delta links, isolate TF (PTC) and SH (standstill heater) circuits, and check phase-to-phase insulation alongside winding-resistance balance.',
- limit:'Teaching diagnostic tool aligned with NORD B 1000 / M7000 and IEEE 43 rules. Always verify the nameplate, terminal diagram and site safety/ATEX rules before testing live equipment.',
- take:'Isolate TF & SH, test phase-to-phase as well as to earth at 500 V / 1000 V DC, and confirm sub-ohm coils with a 4-wire milliohmmeter.',
+ sub:'Explore the four stator insulation barriers, DC Megger IR & PI curves, 4-wire Kelvin coil balance, and VFD earth-fault detection.',
+ idea:'Three-phase motor testing matches each physical failure mechanism to the right electrical test: DC Megger for groundwall and phase separators, Polarisation Index for moisture, 4-wire Kelvin for copper joints and turn shorts, and cable-vs-motor isolation for VFD earth faults.',
+ limit:'Teaching model aligned with NORD M7000, B 1000 / B 1091 and IEEE 43. Always verify the nameplate, terminal diagram, and site electrical/ATEX safety procedures before testing real equipment.',
+ take:'Match the test to the barrier, isolate TF (PTC) and SH (heater) before applying DC test voltage, and discharge windings to PE afterwards.',
  stage:'motor',parent:43,related:[43,45,44,20],animate:false,loop:false,
- controlsTitle:'Motor test bench',
- controlsNote:'Pick a field scenario or adjust the readings to see how winding unbalance, phase-to-phase IR, TF/SH isolation and instrument voltage change the diagnosis.',
- defaults:{mdPreset:'uw-fault',mdRU:.90,mdRV:.68,mdRW:.68,mdIrPE:999,mdIrUW:.00275,mdIrUV:26,mdIrVW:999,mdTestV:500,mdLinksRemoved:true,mdTfIsolated:true,mdShIsolated:true,mdShV:230,mdShW:20},
+ controlsTitle:'Explore the concept',
+ controlsNote:'Switch between the four illustrated concepts to see how insulation barriers, IR/PI curves, 4-wire resistance and VFD earth-fault detection work.',
+ defaults:{mdView:'insulation-layers',mdBarrier:'healthy',mdAppliedV:500,mdIrState:'healthy',mdMoisture:.1,mdWireMode:'kelvin',mdCoilFault:'balanced',mdCoilSeverity:.32,mdVfdFault:'none',mdTestV:500,mdLinksRemoved:true,mdTfIsolated:true,mdShIsolated:true,mdShV:230,mdShW:20},
  controls(){
-  const pWrap=document.createElement('label');pWrap.className='control';
-  pWrap.innerHTML='<span>Scenario preset</span><select id="setting-mdPreset">'+Object.entries(mdPresets).map(([k,v])=>'<option value="'+k+'"'+(settings.mdPreset===k?' selected':'')+'>'+maEscape(v.label)+'</option>').join('')+'</select>';
-  $('controls').appendChild(pWrap);
-  $('setting-mdPreset').onchange=e=>mdApplyPreset(e.target.value);
-  maSelect('mdTestV','Test instrument / voltage',[[0,'Standard multimeter (low V)'],[250,'250 V DC Megger'],[500,'500 V DC Megger (NORD B 1000)'],[1000,'1000 V DC Megger (400–690 V)']]);
-  maToggle('mdLinksRemoved','Star/delta links removed');
-  maToggle('mdTfIsolated','TF (PTC) leads isolated');
-  maToggle('mdShIsolated','SH (heater) leads isolated');
-  maRange('mdRU','U1–U2 resistance',.1,3,.02,' Ω');
-  maRange('mdRV','V1–V2 resistance',.1,3,.02,' Ω');
-  maRange('mdRW','W1–W2 resistance',.1,3,.02,' Ω');
-  maSelect('mdIrPE','Insulation to earth (PE)',[[999,'>999 MΩ (clean)'],[250,'250 MΩ (new >200 MΩ)'],[18,'18 MΩ (damp / marginal)'],[.4,'0.4 MΩ (earth fault)']]);
-  maSelect('mdIrUW','Phase U – Phase W IR',[[999,'>999 MΩ (clean)'],[26,'26 MΩ (marginal)'],[.00275,'2.75 kΩ (fault / SH range)'],[.00265,'2.65 kΩ (230 V / 20 W SH)'],[.0005,'500 Ω (hard tracking)']]);
-  maSelect('mdIrUV','Phase U – Phase V IR',[[999,'>999 MΩ (clean)'],[26,'26 MΩ (low for new)'],[.0999,'99.9 kΩ (DMM ceiling?)'],[1,'1.0 MΩ (fail)']]);
+  const vWrap=document.createElement('label');vWrap.className='control';
+  vWrap.innerHTML='<span>Concept view</span><select id="setting-mdView">'+mdViews.map(([k,v])=>'<option value="'+k+'"'+(settings.mdView===k?' selected':'')+'>'+maEscape(v)+'</option>').join('')+'</select>';
+  $('controls').appendChild(vWrap);
+  $('setting-mdView').onchange=e=>{settings.mdView=e.target.value;controls();draw();saveExplorer();};
+  if(settings.mdView==='insulation-layers'){
+   maSelect('mdBarrier','Insulation state',Object.entries(mdBarriers).map(([k,v])=>[k,v.label]));
+   maRange('mdAppliedV','Applied voltage',9,1000,10,' V');
+  }else if(settings.mdView==='ir-pi'){
+   maSelect('mdIrState','Insulation condition',[['healthy','Dry, healthy insulation'],['damp','Damp / moisture-contaminated'],['carbon','Carbonised / punctured']]);
+   maSelect('mdAppliedV','Test voltage',[[9,'9 V (Standard DMM)'],[250,'250 V DC'],[500,'500 V DC (NORD B 1000)'],[1000,'1000 V DC (400–690 V)']]);
+   maRange('mdMoisture','Moisture / contamination',0,1,.05);
+  }else if(settings.mdView==='winding-balance'){
+   maSelect('mdWireMode','Measurement method',[['kelvin','4-wire Kelvin milliohmmeter'],['dmm','2-wire standard multimeter']]);
+   maSelect('mdCoilFault','Winding condition',[['balanced','Balanced healthy coils'],['high-joint','High-resistance joint / lug (+ΔR)'],['turn-short','Turn-to-turn short (−ΔR)'],['pp-leak','Phase-to-phase leakage (2.75 kΩ)']]);
+   if(settings.mdCoilFault==='high-joint'||settings.mdCoilFault==='turn-short')maRange('mdCoilSeverity','Fault severity',.05,.6,.03);
+  }else{
+   maSelect('mdVfdFault','System fault location',[['none','Healthy system (ΣI = 0)'],['motor-pe','Motor stator-to-PE earth fault'],['cable-pe','Supply cable earth fault (Motor >999 MΩ)'],['pp-arc','Phase-to-phase arc / combined VFD trip']]);
+   maSelect('mdTestV','Megger test voltage',[[0,'Standard multimeter (low V)'],[250,'250 V DC Megger'],[500,'500 V DC Megger (NORD B 1000)'],[1000,'1000 V DC Megger']]);
+   maToggle('mdLinksRemoved','Star/delta links removed');
+   maToggle('mdTfIsolated','TF (PTC) leads isolated');
+   maToggle('mdShIsolated','SH (heater) leads isolated');
+  }
  },
  draw:mdDraw,
- details:[card('Field reference below the diagram','<p>The full NORD B 1000 / M7000 troubleshooting guide, worked circuit check, TF/SH precautions and warranty sequence appear directly below the interactive test bench.</p>')],
+ details:[card('Full guide below the diagram','<p>The complete conceptual reference, barrier-to-test matrix, NORD B 1000 / M7000 rules for TF &amp; SH auxiliaries, and collapsible worked field example appear directly below the illustration.</p>')],
  sources:'NORD Drivesystems M7000 Motor Catalogue & B 1000 / B 1091 Operating Instructions (nord.com); IEEE 43; IEC 60034-1.'
 });
 const mdTopic=scTopics.find(t=>t.primary===20);
 if(mdTopic){mdTopic.core.push([49,'Motor testing']);mdTopic.pages.push(49);scByPage.set(49,{topic:mdTopic,i:scTopics.indexOf(mdTopic)});}
 scCore.add(49);lessonOrder.push(49);
-scEssential[49]=['mdPreset','mdTestV','mdLinksRemoved','mdTfIsolated','mdShIsolated','mdRU','mdRV','mdRW','mdIrPE','mdIrUW','mdIrUV'];
-scCaptions[49]=['Testing motor insulation & winding balance','Explore why a >999 MΩ earth reading can still trip a drive, and verify TF/SH isolation before Meggering.'];
+scEssential[49]=['mdView','mdBarrier','mdAppliedV','mdIrState','mdMoisture','mdWireMode','mdCoilFault','mdCoilSeverity','mdVfdFault','mdTestV','mdLinksRemoved','mdTfIsolated','mdShIsolated'];
+scCaptions[49]=['How motor insulation and electrical tests work','Switch between insulation barriers, IR/PI curves, 4-wire Kelvin resistance, and VFD earth-fault detection.'];
 const mdGroup=maTopicGroups.find(([,ids])=>ids.includes(20));if(mdGroup)mdGroup[1].push(49);
 const mdJourney=maJourney.find(t=>t.short==='Motor');
 if(mdJourney){mdJourney.views.push([49,'Motor testing']);maJourneyByPage.set(49,{topic:mdJourney,group:maJourney.indexOf(mdJourney),view:mdJourney.views.findIndex(([n])=>n===49),label:scenes[49].nav});}
 if(Array.isArray(related[43])&&!related[43].includes(49)){related[43].push(49);funnels[43]=related[43];}
 if(Array.isArray(related[45])&&!related[45].includes(49)){related[45].push(49);funnels[45]=related[45];}
-if(Array.isArray(details[43]))details[43].push(card('Continue with motor insulation & earth-fault testing','<p>Walk through a real field case where a new motor read &gt;999 MΩ to earth yet tripped on a grounding error due to a 2.75 kΩ U–W path, plus NORD B 1000 precautions for TF thermistors and SH standstill heaters.</p><p><button data-jump="49">Open Motor testing bench ↗</button></p>'));
+if(Array.isArray(details[43]))details[43].push(card('Continue with motor insulation & electrical testing','<p>Explore the four stator insulation barriers, DC Megger IR &amp; Polarisation Index curves, 4-wire Kelvin coil balance, and VFD earth-fault detection with NORD B 1000 TF/SH isolation rules.</p><p><button data-jump="49">Open Motor testing chapter ↗</button></p>'));
 const mdPreviousDraw=draw;
 draw=function(){mdPreviousDraw();const active=chapter===49;document.body.classList.toggle('motor-diagnostics-page',active);const panel=active?mdMountReading():$('md-reading');if(panel){panel.hidden=!active;if(active&&!mdReadingMounted){panel.innerHTML=mdReading;mdReadingMounted=true;}}};
 const mdStyle=document.createElement('style');mdStyle.textContent=`
@@ -12273,6 +12468,7 @@ const mdStyle=document.createElement('style');mdStyle.textContent=`
  #md-reading .cl-terms h3{font-size:16px;margin:18px 0 12px}#md-reading .cl-terms h3 span{display:block;color:#b7f568;font:28px Georgia,serif;margin-bottom:10px}
  #md-reading .cl-terms p{font-size:14px;line-height:1.75}
  #md-reading ol{padding-left:23px}#md-reading li{padding-left:6px;margin:10px 0;max-width:90ch}
+ #md-reading details{margin-top:25px;border-top:1px solid #30495e;padding-top:18px}#md-reading summary{cursor:pointer;font-size:15px;color:#d9e8f3;font-weight:600}
  #md-reading .cl-sources{border-top:1px solid #30495e;padding-top:20px;margin-top:26px;font-size:12px;overflow-wrap:anywhere}
  #md-reading a{color:#8bd6ff;text-decoration:underline;text-underline-offset:3px}
  #md-reading .cl-next{display:flex;gap:10px;flex-wrap:wrap;margin-top:24px}#md-reading .cl-next button{font-size:13px;min-height:42px}

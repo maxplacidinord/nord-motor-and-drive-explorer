@@ -1,4 +1,4 @@
-// Run with node --test tests/*.test.cjs. Motor diagnostic model tested independently of SVG rendering.
+// Run with node --test tests/*.test.cjs. Motor insulation & testing models verified independently of SVG rendering.
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const {readFileSync} = require('node:fs');
@@ -15,69 +15,76 @@ const context = vm.createContext({
   maClamp: (v, lo, hi) => Math.max(lo, Math.min(hi, v))
 });
 vm.runInContext(
-  html.slice(start, end) + '\nthis.api={mdPresets,mdConfig,mdFormatOhm,mdShColdOhm,mdEvaluate};',
+  html.slice(start, end) +
+    '\nthis.api={mdViews,mdBarriers,mdConfig,mdFormatOhm,mdShColdOhm,mdBarrierModel,mdIrCurve,mdWindingModel,mdEarthSafetyModel};',
   context
 );
 const api = context.api;
 
-test('SK160LP/4 TF SH field case flags U-W phase fault, U-phase resistance unbalance and earth-fault paradox', () => {
-  const ev = api.mdEvaluate({preset: 'uw-fault'});
-  assert.equal(ev.status, 'fail');
-  assert.equal(ev.peStatus, 'pass');
-  assert.equal(ev.ppStatus, 'fail');
-  assert.equal(ev.minPPPair, 'U–W');
-  assert.equal(ev.earthParadox, true);
-  assert.equal(ev.rStatus, 'fail');
-  assert.equal(ev.highPhase, 'U');
-  assert.ok(ev.rSpreadPct > 30 && ev.rSpreadPct < 35, `Expected ~32.4% spread, got ${ev.rSpreadPct}`);
-  assert.match(ev.headline, /U–W/);
-  assert.ok(ev.nextSteps.some(step => /4-wire|milliohmmeter/i.test(step)));
-  assert.ok(ev.nextSteps.some(step => /supply cable/i.test(step)));
-  assert.ok(ev.nextSteps.some(step => /warranty/i.test(step)));
+test('Barrier stress model distinguishes voltage-dependent breakdown and DC Megger blind spots', () => {
+  const lowV = api.mdBarrierModel({barrier: 'separator', appliedV: 9});
+  assert.equal(lowV.flashesOver, false);
+  const highV = api.mdBarrierModel({barrier: 'separator', appliedV: 500});
+  assert.equal(highV.flashesOver, true);
+  const enamel = api.mdBarrierModel({barrier: 'enamel', appliedV: 500});
+  assert.equal(enamel.missedByDcMegger, true);
 });
 
-test('SH standstill heater cold resistance calculation and bridge detection', () => {
+test('IR and Polarisation Index (PI) curves separate dry, damp and carbonised insulation', () => {
+  const dry = api.mdIrCurve({irState: 'healthy', moisture: 0.05, appliedV: 500});
+  assert.equal(dry.verdict, 'pass');
+  assert.ok(dry.r1 > 200, `Dry 1-min IR should exceed 200 MOhm, got ${dry.r1}`);
+  assert.ok(dry.pi >= 2.0, `Dry PI should be >= 2.0, got ${dry.pi}`);
+
+  const damp = api.mdIrCurve({irState: 'damp', moisture: 0.4, appliedV: 500});
+  assert.ok(damp.pi < dry.pi, 'Moisture must flatten the PI curve');
+
+  const carbon = api.mdIrCurve({irState: 'carbon', moisture: 0.5, appliedV: 500});
+  assert.equal(carbon.verdict, 'fail');
+  assert.ok(carbon.r1 < 5);
+
+  const dmm = api.mdIrCurve({irState: 'healthy', appliedV: 9});
+  assert.equal(dmm.verdict, 'low-v');
+});
+
+test('Winding balance model contrasts 4-wire Kelvin against 2-wire DMM lead error and symmetric phase leaks', () => {
+  const kelvin = api.mdWindingModel({wireMode: 'kelvin', coilFault: 'high-joint', coilSeverity: 0.32});
+  const dmm = api.mdWindingModel({wireMode: 'dmm', coilFault: 'high-joint', coilSeverity: 0.32});
+  assert.equal(kelvin.leadErr, 0);
+  assert.ok(dmm.leadErr > 0);
+  assert.ok(dmm.spreadPct < kelvin.spreadPct, 'Series DMM lead resistance masks true percentage unbalance');
+
+  const turnShort = api.mdWindingModel({wireMode: 'kelvin', coilFault: 'turn-short', coilSeverity: 0.3});
+  assert.ok(turnShort.trueR.U < turnShort.trueR.V, 'Turn-to-turn short reduces coil resistance');
+
+  const leak = api.mdWindingModel({wireMode: 'kelvin', coilFault: 'pp-leak'});
+  assert.ok(Math.abs(leak.u2w1 - leak.w2u1) < 2, 'Phase-to-phase leak reads identically from either coil end');
+});
+
+test('VFD earth-fault and NORD B 1000 TF/SH safety interlocks behave accurately', () => {
   assert.equal(Math.round(api.mdShColdOhm(230, 20)), 2645);
-  const ev = api.mdEvaluate({preset: 'sh-bridge'});
-  assert.equal(ev.status, 'fail');
-  assert.equal(ev.shMatch, true);
-  assert.match(ev.headline, /SH standstill heater/i);
-  assert.ok(ev.warnings.some(w => /1HE1–1HE2/i.test(w.text)));
+
+  const cableFault = api.mdEarthSafetyModel({vfdFault: 'cable-pe', testV: 500, linksRemoved: true, tfIsolated: true, shIsolated: true});
+  assert.equal(cableFault.tripsEarth, true);
+  assert.equal(cableFault.motorIrPe, 999);
+
+  const ppArc = api.mdEarthSafetyModel({vfdFault: 'pp-arc', testV: 500, linksRemoved: true, tfIsolated: true, shIsolated: true});
+  assert.equal(ppArc.combinedTrip, true);
+  assert.equal(ppArc.tripsEarth, true);
+
+  const unsafePtc = api.mdEarthSafetyModel({testV: 500, tfIsolated: false, linksRemoved: true, shIsolated: true});
+  assert.ok(unsafePtc.warnings.some(w => w.level === 'stop' && /PTC/i.test(w.text)));
+
+  const fittedLinks = api.mdEarthSafetyModel({testV: 500, tfIsolated: true, linksRemoved: false, shIsolated: true});
+  assert.ok(fittedLinks.warnings.some(w => w.level === 'stop' && /star\/delta/i.test(w.text)));
 });
 
-test('TF (PTC) thermistor safety interlock triggers STOP at 250 V+ DC', () => {
-  const ev = api.mdEvaluate({preset: 'healthy', tfIsolated: false, testV: 500});
-  assert.equal(ev.status, 'stop');
-  assert.ok(ev.warnings.some(w => w.level === 'stop' && /PTC/i.test(w.text)));
-});
-
-test('Fitted star/delta links trigger STOP before phase-to-phase testing', () => {
-  const ev = api.mdEvaluate({preset: 'healthy', linksRemoved: false, testV: 500});
-  assert.equal(ev.status, 'stop');
-  assert.ok(ev.warnings.some(w => w.level === 'stop' && /star\/delta/i.test(w.text)));
-});
-
-test('Standard multimeter mode warns about low voltage and kOhm ceilings', () => {
-  const ev = api.mdEvaluate({preset: 'dmm-trap'});
-  assert.ok(ev.warnings.some(w => /multimeter/i.test(w.text)));
-  assert.equal(api.mdFormatOhm(0.00275), '2.75 kΩ');
-  assert.equal(api.mdFormatOhm(999), '>999 MΩ');
-});
-
-test('Healthy baseline passes all checks cleanly', () => {
-  const ev = api.mdEvaluate({preset: 'healthy'});
-  assert.equal(ev.status, 'pass');
-  assert.equal(ev.warnings.length, 0);
-  assert.equal(ev.rStatus, 'pass');
-  assert.equal(ev.peStatus, 'pass');
-  assert.equal(ev.ppStatus, 'pass');
-});
-
-test('Chapter 49 motor-testing lesson registers in Motor & load topic and links from Motor failure', () => {
+test('Chapter 49 registers all four concept views in Motor & load topic and links from Motor failure', () => {
   const lessonStart = html.indexOf('// BEGIN MOTOR DIAGNOSTICS LESSON', end);
   const lessonEnd = html.indexOf('// END MOTOR DIAGNOSTICS LESSON', lessonStart);
   assert.ok(lessonStart > end && lessonEnd > lessonStart);
   const block = html.slice(lessonStart, lessonEnd);
+  assert.equal(api.mdViews.length, 4);
   assert.match(block, /maRegister\(49,\{/);
   assert.match(block, /slug:'motor-testing'/);
   assert.match(block, /scTopics\.find\(t=>t\.primary===20\)/);

@@ -219,12 +219,12 @@ Chapter 49, **Motor testing**, sits under the **Motor & load** topic alongside *
 NORD-motor-and-drive-explorer.html#motor-testing
 ```
 
-It provides an interactive IEC 6-post terminal box and stator insulation bench plus a single-column field guide built around NORD **M7000** and **B 1000 / B 1091** testing rules:
+It illustrates four core electrical-testing concepts with interactive SVG diagrams plus a single-column reference guide built around NORD **M7000** and **B 1000 / B 1091** rules:
 
-- **Real field scenarios** — including the `SK160LP/4 TF SH` commissioning case where a motor read `>999 MΩ` to earth yet tripped the drive on a grounding error because of a `2.75 kΩ` U–W phase-to-phase path and `+32 %` U-phase resistance unbalance (`0.90 Ω` vs `0.68 Ω`).
-- **Standstill heater (`SH`) cold-resistance check** — highlights how a 230 V / 20 W anti-condensation heater (`R = V²/P ≈ 2.65 kΩ`) on `1HE1–1HE2` can mimic a low-kΩ phase-to-phase fault if accidentally bridged, and reiterates that `SH` must never be energised while the motor runs.
-- **Safety interlocks** — warns immediately if `TF` (PTC) thermistor leads are not isolated before applying 250 V–1000 V DC, if star/delta links remain fitted, or if a low-voltage multimeter is used instead of a 500 V / 1000 V DC Megger.
-- **Field isolation & warranty checklist** — photograph as found, inspect for carbon tracking/moisture, confirm sub-ohm coils with a 4-wire milliohmmeter, Megger the supply cable separately, discharge windings to PE afterwards, and preserve warranty before dismantling new motors.
+- **1 · Stator insulation barriers** — cross-section of a stator slot and terminal board showing the four physical barriers (slot liner to PE, phase separator paper, turn-to-turn enamel, and terminal-board creepage) and how applied voltage vs. withstand determines what each test catches or misses.
+- **2 · IR & Polarisation Index (PI)** — equivalent circuit of capacitive ($I_C$), absorption ($I_A$) and leakage ($I_L$) DC test currents alongside a live 10-minute log-scale $R(t)$ curve showing why dry insulation rises ($PI \ge 2.0$, $>200\text{ M}\Omega$ new per NORD B 1000) while damp or carbonised insulation flattens.
+- **3 · Winding resistance & 4-wire Kelvin** — visual comparison of 2-wire DMM lead-resistance error versus 4-wire Kelvin force/sense measurement, distinguishing high-resistance joints ($+\Delta R$) from turn-to-turn shorts ($-\Delta R$) and showing why a single phase-to-phase leak reads identically from either coil end.
+- **4 · VFD earth-fault detection & TF/SH isolation** — inverter-to-cable-to-motor signal flow showing zero-sequence current summing ($I_U + I_V + I_W \neq 0$), combined *Earth Fault / Short Circuit* trips, and NORD B 1000 safety interlocks for `TF` (PTC) thermistors, `SH` standstill heaters (`1HE1–1HE2`, $R = V^2/P$), star/delta links, post-test discharge, and ATEX zones. A collapsible worked field example illustrates applying these concepts to a commissioning case.
 
 ## Using the atlas
 
