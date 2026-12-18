@@ -226,6 +226,21 @@ It illustrates four core electrical-testing concepts with interactive SVG diagra
 - **3 · Winding resistance & 4-wire Kelvin** — visual comparison of 2-wire DMM lead-resistance error versus 4-wire Kelvin force/sense measurement, distinguishing high-resistance joints ($+\Delta R$) from turn-to-turn shorts ($-\Delta R$) and showing why a single phase-to-phase leak reads identically from either coil end.
 - **4 · VFD earth-fault detection & TF/SH isolation** — inverter-to-cable-to-motor signal flow showing zero-sequence current summing ($I_U + I_V + I_W \neq 0$), combined *Earth Fault / Short Circuit* trips, and NORD B 1000 safety interlocks for `TF` (PTC) thermistors, `SH` standstill heaters (`1HE1–1HE2`, $R = V^2/P$), star/delta links, post-test discharge, and ATEX zones. A collapsible worked field example illustrates applying these concepts to a commissioning case.
 
+## Control I/O interfacing, fail-safe relays and trip-latch logic
+
+Chapter 50, **Control I/O & relays**, sits under the **Wiring & cables** topic alongside **Wiring, cables and connectors** (`#wiring`) and is deep-linkable at:
+
+```
+NORD-motor-and-drive-explorer.html#control-interfacing
+```
+
+It illustrates four control-interfacing principles aligned with **NORD BU 0200**, **TI 275271012 (`SK CU4-REL-POW`)**, **BU 0550**, and **EN 60204-1**:
+
+- **1 · 24 V PELV, coupling relays & cable segregation** — contrasts 24 V DC transistor outputs against isolated changeover coupling relays (`C1`/`C2` coil inputs, **Basis / Common**, **Closer / NO**, **Opener / NC**, max `8 A / 250 V AC`) and models capacitive AC coupling when `> 60 V` circuits share an unscreened multicore cable with 24 V digital inputs.
+- **2 · Fail-safe energised-healthy relay logic** — interactive relay coil, switch lever, and four-state truth table comparing *energised-when-healthy* (`NO` contact held closed) against *active-on-fault* across healthy, drive fault, mains power loss, and broken-wire conditions.
+- **3 · Live torque warnings vs latched fault trips** — torque-time trace showing why live hysteretic comparators (`P434 = 4`, negative `P435`) re-close once a trip cuts motor current to `0 A`, versus delayed load-monitoring trips (`P525–P529` / `P534`) and fault-code latching via the onboard PLC (`P434 = 40`).
+- **4 · Post-reset start-lock (0 → 1 edge vs level)** — state machine and synchronised timing diagram showing how `P428 = 0` holds the drive in *Switch-On Inhibit* when Fault Reset is pulsed with a maintained Auto Run demand still present, requiring a fresh `0 → 1` start edge.
+
 ## Using the atlas
 
 - `Home` returns to the interactive power circuit.

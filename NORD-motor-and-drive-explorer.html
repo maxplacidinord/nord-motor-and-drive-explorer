@@ -12584,6 +12584,499 @@ const mdStyle=document.createElement('style');mdStyle.textContent=`
 `;document.head.append(mdStyle);
 // END MOTOR DIAGNOSTICS LESSON
 
+// BEGIN CONTROL INTERFACING MODEL
+const ciViews=[
+ ['pelv-isolation','1 · 24 V PELV, coupling relays & cable segregation'],
+ ['failsafe-relays','2 · Fail-safe energised-healthy relay logic'],
+ ['torque-latch','3 · Live torque warnings vs latched fault trips'],
+ ['start-lock','4 · Post-reset start-lock (0 → 1 edge vs level)']
+];
+function ciConfig(o={}){
+ return {
+  view:o.view??settings.ciView??'pelv-isolation',
+  panelV:Number(o.panelV??settings.ciPanelV??110),
+  interfaceMode:o.interfaceMode??settings.ciInterfaceMode??'power-relay',
+  cableMode:o.cableMode??settings.ciCableMode??'segregated',
+  cableLenM:maClamp(Number(o.cableLenM??settings.ciCableLenM??25),5,100),
+  relayScheme:o.relayScheme??settings.ciRelayScheme??'failsafe',
+  plantState:o.plantState??settings.ciPlantState??'healthy',
+  loadProfile:o.loadProfile??settings.ciLoadProfile??'stall',
+  dout2Mode:o.dout2Mode??settings.ciDout2Mode??'live-warning',
+  tripDelayS:maClamp(Number(o.tripDelayS??settings.ciTripDelayS??1.5),0,3),
+  resetApplied:Boolean(o.resetApplied??settings.ciResetApplied??true),
+  autoStartP428:Boolean(o.autoStartP428??settings.ciAutoStartP428??false),
+  runBehaviour:o.runBehaviour??settings.ciRunBehaviour??'held-auto',
+  preset:o.preset??settings.ciPreset??'general'
+ };
+}
+function ciPelvModel(cfg){
+ const c=ciConfig(cfg);
+ const isAc=c.panelV>=110;
+ const directTransistorSafe=!isAc&&c.panelV<=30;
+ const galvanicIsolated=c.interfaceMode==='power-relay';
+ const interfaceSafe=galvanicIsolated||directTransistorSafe;
+ // Capacitive coupling into high-impedance 24 V DIN (~5.3 kOhm) when >60 V AC shares unscreened multicore cable
+ const cCoreF=c.cableMode==='shared'?c.cableLenM*120e-12:0;
+ const omega=2*Math.PI*50;
+ const rIn=5300;
+ const inducedV=isAc&&c.cableMode==='shared'?c.panelV*(rIn/Math.hypot(rIn,1/Math.max(1e-12,omega*cCoreF))):0;
+ const segregationViolation=c.panelV>60&&c.cableMode==='shared';
+ return {panelV:c.panelV,isAc,directTransistorSafe,galvanicIsolated,interfaceSafe,inducedV,segregationViolation};
+}
+function ciFailSafeModel(cfg){
+ const c=ciConfig(cfg);
+ const states=['healthy','fault','power-loss','wire-break'];
+ const evalState=st=>{
+  if(c.relayScheme==='failsafe'){
+   // Low-active DOUT (+24 V when healthy) energises coil; NO contact (Basis->Closer R11-R14) held CLOSED when healthy
+   const dout24v=st==='healthy';
+   const coilEnergised=st==='healthy';
+   const noClosed=coilEnergised;
+   const lcpSeesClosed=noClosed&&st!=='wire-break';
+   const lcpFaultLamp=!lcpSeesClosed;
+   const blindFailure=false;
+   return {state:st,dout24v,coilEnergised,noClosed,lcpFaultLamp,blindFailure};
+  }
+  // Non-fail-safe: active-high on fault (coil energises only on fault)
+  const dout24v=st==='fault';
+  const coilEnergised=st==='fault';
+  const noClosed=coilEnergised;
+  const lcpFaultLamp=noClosed&&st!=='wire-break';
+  const blindFailure=(st==='power-loss'||st==='wire-break')&&!lcpFaultLamp;
+  return {state:st,dout24v,coilEnergised,noClosed,lcpFaultLamp,blindFailure};
+ };
+ const truthTable=states.map(evalState);
+ const active=truthTable.find(r=>r.state===c.plantState)||truthTable[0];
+ return {...active,truthTable};
+}
+function ciTorqueLatchSim(cfg){
+ const c=ciConfig(cfg);
+ const warnPct=130,hystPct=10,tripPct=140;
+ const rows=[];
+ let tripped=false,overTime=0,warnActive=false;
+ for(let i=0;i<=100;i++){
+  const t=+(i*0.1).toFixed(1);
+  let loadPct=75;
+  if(c.loadProfile==='breakaway')loadPct=t<=0.4?155:75;
+  else if(c.loadProfile==='transient')loadPct=(t>=2.5&&t<=3.6)?145:75;
+  else loadPct=t>=2.5?165:75;
+  if(c.resetApplied&&t>=8.0&&tripped)tripped=false;
+  const motorTorque=tripped?0:loadPct;
+  // Trip timer (P528 delay; P529=2 ignores startup breakaway <=0.5 s when tripDelayS > 0.4)
+  if(!tripped&&motorTorque>=tripPct){
+   overTime+=0.1;
+   if(overTime>=c.tripDelayS)tripped=true;
+  }else if(!tripped){
+   overTime=0;
+  }
+  const actualTorque=tripped?0:loadPct;
+  // Live hysteretic comparator (P434=4 with negative P435 / P436=10% hysteresis)
+  if(actualTorque>=warnPct)warnActive=true;
+  else if(actualTorque<=warnPct-hystPct)warnActive=false;
+  // Fail-safe NO contact states (1 = closed/healthy, 0 = open/tripped)
+  const dout1Closed=tripped?0:1;
+  const dout2Closed=c.dout2Mode==='live-warning'?(warnActive?0:1):(tripped?0:1);
+  rows.push({t,torque:actualTorque,tripped,warnActive,dout1Closed,dout2Closed});
+ }
+ const everTripped=rows.some(r=>r.tripped);
+ const postTripRow=rows.find(r=>r.tripped&&r.t>=5.5&&r.t<7.8);
+ const dout2ClearedAtZeroCurrent=Boolean(postTripRow&&postTripRow.torque===0&&postTripRow.dout2Closed===1);
+ const dout2LatchedUntilReset=Boolean(postTripRow&&postTripRow.torque===0&&postTripRow.dout2Closed===0);
+ return {rows,warnPct,hystPct,tripPct,everTripped,dout2ClearedAtZeroCurrent,dout2LatchedUntilReset};
+}
+function ciStartLockSim(cfg){
+ const c=ciConfig(cfg);
+ const rows=[];
+ let state='ready',speed=0,inhibit=false;
+ for(let i=0;i<=120;i++){
+  const t=+(i*0.1).toFixed(1);
+  let runDin=t>=1.0?1:0;
+  if(c.runBehaviour==='cycled-fresh'&&t>=8.0&&t<9.5)runDin=0;
+  const resetPulse=(t>=6.0&&t<=6.4)?1:0;
+  const faultTrigger=(t>=3.0&&t<3.15);
+  if(faultTrigger){state='fault';inhibit=false;}
+  if(state==='fault'&&resetPulse){
+   if(runDin===1&&!c.autoStartP428){state='inhibit';inhibit=true;}
+   else if(runDin===1&&c.autoStartP428){state='running';inhibit=false;}
+   else{state='ready';inhibit=false;}
+  }else if(state==='inhibit'&&runDin===0){
+   state='ready';inhibit=false;
+  }else if(state==='ready'&&runDin===1){
+   state='running';
+  }else if(state==='running'&&runDin===0){
+   state='ready';
+  }
+  speed=state==='running'?Math.min(50,speed+5):Math.max(0,speed-10);
+  const healthyRelay=state==='fault'?0:1;
+  rows.push({t,runDin,resetPulse,state,inhibit,healthyRelay,speed});
+ }
+ const afterReset=rows.find(r=>Math.abs(r.t-7.2)<0.05);
+ const finalRow=rows[rows.length-1];
+ const unexpectedRestart=Boolean(afterReset&&afterReset.state==='running'&&c.runBehaviour==='held-auto');
+ const heldInInhibit=Boolean(afterReset&&afterReset.state==='inhibit'&&afterReset.speed===0);
+ const restartedCleanly=Boolean(c.runBehaviour==='cycled-fresh'&&!unexpectedRestart&&finalRow.state==='running'&&finalRow.speed>=45);
+ return {rows,unexpectedRestart,heldInInhibit,restartedCleanly};
+}
+// END CONTROL INTERFACING MODEL
+
+// BEGIN CONTROL INTERFACING LESSON
+let ciReadingMounted=false;
+const ciReading=`<div class="cl-eyebrow">Control I/O interfacing · Galvanic isolation, fail-safe relays &amp; start-lock</div>
+<h2>How industrial control panels interface safely with frequency inverters</h2>
+<p>Frequency inverter control strips operate as a low-voltage <b>24 V DC PELV</b> domain whose semiconductor digital outputs switch only tens of milliamps. Interfacing them to <b>110 V or 230 V AC</b> Local Control Panels (LCPs) requires four engineering principles: <b>galvanic coupling relays</b> with cable segregation, <b>fail-safe energised-healthy contacts</b>, a clear distinction between <b>live torque warnings and latched fault trips</b>, and <b>edge-triggered post-reset start-lock</b>.</p>
+<div class="cl-terms">
+ <section><h3><span>Basis / NO / NC</span> Coupling relay terminals</h3><p>A changeover (SPDT) coupling relay isolates the 24 V DC coil (<b>C1 / C2</b>) from the external AC circuit. Feed enters <b>Basis (Common)</b>; when energised, the lever bridges <b>Basis → Closer (NO)</b>; when de-energised, it springs back to <b>Basis → Opener (NC)</b>.</p></section>
+ <section><h3><span>Fail-safe</span> Energised when healthy</h3><p>Hold the <b>NO</b> contact closed while powered and healthy. A drive fault, broken wire, or loss of inverter mains drops the coil to 0 V so the contact opens identically in every failure mode — avoiding dangerous blind faults.</p></section>
+ <section><h3><span>0 → 1 edge</span> Switch-on inhibit</h3><p>With automatic start disabled (<b>P428 = 0</b>), resetting a fault while a maintained Auto Run contact is still closed enters <b>Switch-On Inhibit</b> rather than restarting machinery unexpectedly. A fresh 0 → 1 start edge is required.</p></section>
+</div>
+<h3>1. Relay terminology &amp; galvanic coupling (NORD TI 275271012 / BU 0200)</h3>
+<div class="cl-table"><table><thead><tr><th>Term (NORD / IEC)</th><th>Symbol</th><th>Meaning &amp; behaviour</th></tr></thead><tbody>
+ <tr><th>C1 / C2 (DIN1 / DIN2)</th><td>24 V DC coil input</td><td>Wired internally from inverter <code>DOUT1</code> / <code>DOUT2</code> (~10 mA at 24 V DC). Energising <code>C1</code> switches Relay 1; energising <code>C2</code> switches Relay 2.</td></tr>
+ <tr><th>Basis (Common)</th><td><code>R11</code> / <code>R21</code></td><td>Moving switch wiper where the external panel control supply (e.g. fused 110 V AC) enters.</td></tr>
+ <tr><th>Closer (NO)</th><td><code>R14</code> / <code>R24</code></td><td>From German <em>Schließer</em>: open when unpowered, <b>closes</b> when the relay coil is energised (+24 V). Used for fail-safe healthy circuits.</td></tr>
+ <tr><th>Opener (NC)</th><td><code>R12</code> / <code>R22</code></td><td>From German <em>Öffner</em>: closed when unpowered, <b>opens</b> when the relay coil is energised (+24 V).</td></tr>
+</tbody></table></div>
+<h3>2. Live torque warnings vs latched overtorque trips</h3>
+<div class="cl-table"><table><thead><tr><th>Mechanism</th><th>Parameters</th><th>Behaviour when load drops or drive trips to 0 A</th></tr></thead><tbody>
+ <tr><th>Live torque-current comparator</th><td><code>P434[-xx] = 4</code> with negative <code>P435[-xx]</code> (e.g. <code>-120%</code>), hysteresis <code>P436 = 10%</code></td><td><b>Self-clearing warning:</b> opens above threshold and re-closes as soon as torque falls below threshold − hysteresis, <em>or</em> as soon as a fault trip cuts motor current to 0 A.</td></tr>
+ <tr><th>Delayed load-monitoring trip</th><td><code>P525–P529</code> (delay <code>P528</code>, <code>P529 = 2</code> ignores breakaway) → <code>E012.5</code>, or <code>P534</code> → <code>E012.1</code></td><td><b>Latched drive trip:</b> shuts off inverter and latches General Fault (<code>P434 = 7</code>) open until Fault Reset (<code>P420 = 12</code>).</td></tr>
+ <tr><th>Fault-specific output latch (PLC)</th><td><code>P350 = 1</code>, <code>P351 = 3</code>, <code>P434[-02] = 40</code> (BU 0550)</td><td>Evaluates latched fault register <code>_80_Current_fault</code> (<code>E012.1 = 121</code>, <code>E012.5 = 125</code>) so Relay 2 stays latched open specifically on overtorque until reset, and still opens on power loss.</td></tr>
+</tbody></table></div>
+<details><summary>Worked field example: 110 V AC LCP interfaced to a motor-mounted NORDAC FLEX (SK 200E + SK CU4-REL-POW)</summary>
+<p><b>Arrangement:</b> Motor-mounted <code>SK 200E</code> fitted with internal <code>SK CU4-REL-POW</code> (<code>275 271 012</code> IP55 / <code>275 271 512</code> IP66 <code>-C</code>; contacts rated 8 A, 250 V AC / 30 V DC). Internal kit leads wire <code>43 → 44</code> (brown +24 V), <code>40 → 112</code> (blue 0 V), <code>1 [DOUT1] → C1</code> (black), and <code>3 [DOUT2] → C2</code> (white).</p>
+<ol>
+ <li><b>Cable segregation (BU 0200 §2.5.4):</b> Keep the screened 24 V DC inputs (<code>Term 43</code> common → LCP Run NO → <code>Term 21 DIN1</code>; LCP Reset NO → <code>Term 24 DIN4</code> so <code>DIN2/DIN3</code> stay free for an HTL encoder) separate from the 110 V AC relay cable (<code>≥ 20 cm</code> parallel spacing).</li>
+ <li><b>Fail-safe relays:</b> Wire 110 V AC across NO pairs <code>R11–R14</code> (<code>P434[-01] = 7</code> General Fault) and <code>R21–R24</code> (Overtorque). Both close when powered and healthy and open on fault or power loss.</li>
+ <li><b>Start-lock:</b> With <code>P428 = 0</code> and <code>P506 = 0</code>, pulsing Fault Reset (<code>P420[-04] = 12</code>) while Auto Run is held HIGH clears the fault into <em>Switch-On Inhibit</em> until a fresh <code>0 → 1</code> Run edge is applied.</li>
+</ol>
+</details>
+<p class="cl-sources">Primary references: <a href="https://www.nord.com" target="_blank" rel="noopener">NORD Drivesystems BU 0200 (SK 2xxE), TI 275271012 (SK CU4-REL-POW) &amp; BU 0550 (PLC Functionality)</a>; EN 60204-1 (Safety of machinery — Electrical equipment of machines).</p>
+<div class="cl-next"><button data-jump="44">Wiring, cables and connectors ↗</button><button data-jump="41">Safety permission and restart ↗</button><button data-jump="14">Control system and feedback ↗</button></div>`;
+function ciMountReading(){let panel=$('ci-reading');if(!panel){panel=document.createElement('article');panel.id='ci-reading';panel.setAttribute('aria-label','Control I/O interfacing and fail-safe relay guide');document.querySelector('.stage').after(panel);}return panel;}
+function ciHeader(num,title,subtitle){
+ mdTx(42,42,title,'#edf4fa',22,600);
+ mdTx(42,67,subtitle,M,13.5,400);
+ mdBadge(926,24,132,28,'CONCEPT '+num+' OF 4',L,'#1b2e24','#4d6d43',11,700);
+}
+function ciDrawPelvIsolation(c){
+ const m=ciPelvModel(c);
+ ciHeader(1,'24 V DC PELV, coupling relays & cable segregation','Separate low-voltage drive I/O from 110/230 V AC panel circuits via galvanic relays and cable spacing.');
+ // Left Card: Inverter 24 V PELV Output
+ mdBox(42,94,300,498,'#2c435a','#101f30',14,1.3);
+ mdTx(64,126,'Inverter 24 V DC PELV','#e8f2fa',16,600);
+ mdTx(64,148,'Transistor DOUT (max 20–50 mA)',M,12,400);
+ mdBox(64,172,256,110,'#294056','#0b1623',10,1.2);
+ mdTx(82,198,'Term 43 (+24 V) → Card 44 (Brown)','#79c8ff',11.5,600);
+ mdTx(82,222,'Term 40 (0 V) → Card 112 (Blue)','#9bb8d3',11.5,500);
+ mdTx(82,246,'Term 1 (DOUT1) → C1 (Black)',G,11.5,600);
+ mdTx(82,270,'Term 3 (DOUT2) → C2 (White)',C[2],11.5,600);
+ mdBox(64,308,256,112,m.segregationViolation?'#ff5f6d':'#3d6b47',m.segregationViolation?'#2c1419':'#10231a',10,1.4);
+ mdTx(82,334,'24 V DC DIN INPUTS (5.3 kΩ)',m.segregationViolation?'#ff9ca4':'#8de868',11,700);
+ mdTx(82,358,'Cable run: '+c.cableLenM+' m ('+(c.cableMode==='shared'?'shared unscreened':'screened separate')+')','#cfe0ee',11.5,500);
+ mdTx(82,382,'Induced AC: '+m.inducedV.toFixed(1)+' V RMS',m.segregationViolation?'#ff8b8b':'#8de868',13,700);
+ mdTx(82,404,m.segregationViolation?'Capacitive coupling risks false DIN triggers!':'Screened & ≥ 20 cm from > 60 V (BU 0200)',M,11,400);
+ mdBox(64,442,256,126,'#24384d','#0a1420',10,1.2);
+ mdTx(82,468,'GALVANIC RULE',L,10.5,700);
+ mdTx(82,494,'Never wire 110/230 V AC directly','#cfe0ee',12,500);
+ mdTx(82,516,'to 24 V DC transistor DOUTs.','#cfe0ee',12,500);
+ mdTx(82,542,'Use coupling relay (8 A / 250 V AC).',M,11.5,400);
+
+ // Middle Card: Coupling Relay Interface
+ const midCol=m.interfaceSafe?'#8de868':'#ff5f6d';
+ mdBox(368,94,356,498,midCol,'#101f30',14,1.5);
+ mdTx(390,126,m.galvanicIsolated?'Coupling relay (SK CU4-REL-POW)':'Direct transistor connection','#e8f2fa',16,600);
+ mdTx(390,148,m.galvanicIsolated?'Magnetic coil isolates 24 V DC from '+c.panelV+' V':'No galvanic barrier between drive & panel',M,12,400);
+ if(m.galvanicIsolated){
+  mdBox(396,178,120,174,'#5ec2ff','#0b1623',10,1.4);
+  mdTx(456,204,'24 V Coil','#79c8ff',12,700,'middle');
+  mdTx(456,232,'C1 / C2',G,12,600,'middle');
+  mdTx(456,260,'~10 mA',M,11,400,'middle');
+  mdTx(456,316,'0 V (112)',M,11,400,'middle');
+  line(546,174,546,358,'#ff5f6d',2,'','6 5');
+  mdTx(546,378,'-- / -- Isolation gap','#ff9ca4',11,700,'middle');
+  mdBox(576,178,124,174,'#ffc475','#0b1623',10,1.4);
+  mdTx(638,204,'Volt-free SPDT','#ffd99b',12,700,'middle');
+  mdTx(638,236,'Basis: R11',C[0],11.5,600,'middle');
+  mdTx(638,266,'Closer (NO): R14','#8de868',11.5,600,'middle');
+  mdTx(638,296,'Opener (NC): R12',M,11,500,'middle');
+  mdTx(638,332,'Max 8 A / 250 V AC','#ffd99b',10.5,600,'middle');
+ }else{
+  mdBox(406,196,280,140,'#ff5f6d','#341219',10,1.6);
+  mdTx(546,236,m.interfaceSafe?'24 V DC direct (≤ 20 mA only)':'HAZARD: '+c.panelV+' V AC ON 24 V DOUT',m.interfaceSafe?'#8de868':'#ff9ca4',13.5,700,'middle');
+  mdTx(546,268,m.interfaceSafe?'Acceptable only for light 24 V DC PLC loads':'Destroys transistor output & breaches PELV','#ffe0e3',11.5,500,'middle');
+  mdTx(546,298,'Switch interface to Coupling Relay',M,11.5,400,'middle');
+ }
+ mdBox(390,404,312,164,'#24384d','#0a1420',10,1.2);
+ mdTx(408,430,'RELAY SWITCHING MECHANISM',L,10.5,700);
+ mdTx(408,456,'• C1 / C2 = +24 V → coil energises','#cfe0ee',12,500);
+ mdTx(408,482,'  lever closes Basis → Closer (NO).','#8de868',12,600);
+ mdTx(408,508,'• C1 / C2 = 0 V → spring returns','#cfe0ee',12,500);
+ mdTx(408,534,'  lever to Basis → Opener (NC).',M,12,500);
+
+ // Right Card: Customer LCP Circuit
+ mdBox(750,94,308,498,'#2c435a','#101f30',14,1.3);
+ mdTx(772,126,'Customer Panel (LCP)','#e8f2fa',16,600);
+ mdTx(772,148,'Control voltage: '+c.panelV+' V '+(m.isAc?'AC':'DC'),M,12,400);
+ mdBox(772,178,264,154,'#294056','#0b1623',10,1.2);
+ mdTx(790,206,'External feed → Basis (R11 / R21)','#ffd99b',12,600);
+ mdTx(790,234,'Return ← Closer NO (R14 / R24)','#8de868',12,600);
+ mdTx(790,264,'Protect with ≤ 6 A fuse/MCB',M,11.5,400);
+ mdTx(790,290,'Fit RC snubber on AC relay coils',M,11.5,400);
+ mdBox(772,356,264,212,m.interfaceSafe&&!m.segregationViolation?'#3d6b47':'#ff5f6d',m.interfaceSafe&&!m.segregationViolation?'#10231a':'#2c1419',10,1.5);
+ mdBadge(790,376,228,26,m.interfaceSafe&&!m.segregationViolation?'INTERFACE COMPLIANT':'DESIGN ISSUE DETECTED',m.interfaceSafe&&!m.segregationViolation?'#8de868':'#ff9ca4','#0b1623',m.interfaceSafe&&!m.segregationViolation?'#8de868':'#ff5f6d',11,700);
+ mdTx(790,432,'Galvanic isolation: '+(m.galvanicIsolated?'YES (SPDT)':'NO'),'#eef6fc',12,600);
+ mdTx(790,460,'Voltage rating: '+(m.interfaceSafe?'OK for '+c.panelV+' V':'EXCEEDED'),m.interfaceSafe?'#8de868':'#ff8b8b',12,600);
+ mdTx(790,488,'Cable EMC: '+(m.segregationViolation?'VIOLATION (>60 V)':'Segregated OK'),m.segregationViolation?'#ff8b8b':'#8de868',12,600);
+ mdTx(790,524,'BU 0200 §2.5.4: keep > 60 V',M,11,400);
+ mdTx(790,544,'cables ≥ 20 cm from 24 V I/O.',M,11,400);
+
+ $('takeaway').textContent=!m.interfaceSafe?'A 24 V DC transistor output cannot switch '+c.panelV+' V AC directly — fit an isolated coupling relay (max 8 A / 250 V AC).':m.segregationViolation?'Sharing '+c.panelV+' V AC and 24 V DC inside one unscreened cable induces ~'+m.inducedV.toFixed(1)+' V AC onto high-impedance DINs — separate them by ≥ 20 cm.':'Coupling relays isolate the 24 V DC PELV drive electronics from '+c.panelV+' V panel circuits while segregated screened cabling prevents capacitive noise.';
+ metrics([
+  ['Panel voltage',c.panelV+' V '+(m.isAc?'AC':'DC')],
+  ['Isolation',m.galvanicIsolated?'Coupling relay (250 V AC)':'Direct 24 V transistor'],
+  ['Induced DIN AC',m.inducedV.toFixed(1)+' V RMS'],
+  ['Compliance',m.interfaceSafe&&!m.segregationViolation?'Pass (BU 0200)':'Action required']
+ ]);
+}
+function ciDrawFailSafe(c){
+ const m=ciFailSafeModel(c);
+ ciHeader(2,'Fail-safe energised-healthy relay logic','Holding the NO contact closed while healthy makes faults, power loss and broken wires all fail safe.');
+ // Left Card: Live Relay & Contact Graphic
+ mdBox(42,94,504,498,'#2c435a','#101f30',14,1.3);
+ mdTx(66,126,c.relayScheme==='failsafe'?'Fail-safe: coil energised when healthy':'Non-fail-safe: coil energised on fault','#e8f2fa',16.5,600);
+ mdTx(66,148,'Active condition: '+c.plantState.replace('-',' ').toUpperCase(),L,12.5,600);
+ // Coil box
+ mdBox(76,184,148,96,m.coilEnergised?'#8de868':'#526c84',m.coilEnergised?'#13281d':'#0b1623',10,1.8);
+ mdTx(150,218,'Relay Coil (C1)',m.coilEnergised?'#8de868':M,12.5,700,'middle');
+ mdTx(150,244,m.coilEnergised?'ENERGISED (+24 V)':'DE-ENERGISED (0 V)',m.coilEnergised?'#8de868':'#ff9ca4',11.5,600,'middle');
+ // Magnetic flux arrow
+ line(224,232,296,232,m.coilEnergised?'#8de868':'#475569',2,'','5 4');
+ // Changeover switch lever
+ mdBox(296,170,224,132,'#294056','#0b1623',10,1.4);
+ circle(336,236,7,'#ffc475','#0b1623',2);mdTx(336,262,'Basis (R11)','#ffd99b',10.5,600,'middle');
+ circle(464,202,7,'#94a3b8','#0b1623',2);mdTx(464,188,'Opener NC (R12)',M,10.5,500,'middle');
+ circle(464,270,7,m.noClosed?'#8de868':'#64748b','#0b1623',2);mdTx(464,292,'Closer NO (R14)',m.noClosed?'#8de868':M,10.5,650,'middle');
+ line(343,236,457,m.noClosed?268:204,m.noClosed?'#8de868':'#ff9ca4',3.4);
+ // LCP Lamp Status Card
+ const lampCol=m.blindFailure?'#ff5f6d':m.lcpFaultLamp?'#ffc475':'#8de868';
+ mdBox(76,334,444,230,lampCol,'#0a1420',12,1.6);
+ circle(136,412,30,m.lcpFaultLamp?'#ff5f6d':'#334155',m.lcpFaultLamp?'#ff5f6d':'#1e293b',2.5);
+ mdTx(136,416,m.lcpFaultLamp?'FAULT':'OK','#ffffff',12,700,'middle');
+ mdTx(190,394,'LCP Red Fault Lamp: '+(m.lcpFaultLamp?'ON (Alarm raised)':'OFF (Shows healthy)'),m.lcpFaultLamp?'#ff9ca4':'#8de868',14,700);
+ mdTx(190,424,m.blindFailure?'DANGEROUS BLIND FAILURE: Panel thinks drive is healthy!':c.plantState==='healthy'?'Normal operation: NO contact held closed by +24 V.':'Fail-safe detection: NO contact opened and raised LCP alarm.',m.blindFailure?'#ff8b8b':'#cfe0ee',12,500);
+ mdTx(88,486,'• Wire break / power loss drops relay coil to 0 V automatically.',M,11.5,400);
+ mdTx(88,512,'• With energised-healthy logic, 0 V = open NO contact = Fault Lamp ON.',M,11.5,400);
+ mdTx(88,538,'• On SK 200E: P434[-01] = 7 (Fault) is already low-active (+24 V healthy).',L,11.5,500);
+
+ // Right Card: 4-State Truth Table
+ mdBox(570,94,488,498,'#2c435a','#101f30',14,1.3);
+ mdTx(594,126,'Four-state comparison truth table','#e8f2fa',16.5,600);
+ mdTx(594,148,'Current scheme: '+(c.relayScheme==='failsafe'?'Fail-safe (NO energised healthy)':'Active-on-fault (NO energised on fault)'),M,12,400);
+ const cols=[594,724,812,916];
+ ['Condition','Coil','R11–R14','LCP Alarm'].forEach((h,i)=>mdTx(cols[i],186,h,L,11.5,700));
+ line(594,196,1034,196,'#30495e',1.2);
+ m.truthTable.forEach((row,idx)=>{
+  const y=228+idx*82,sel=row.state===c.plantState;
+  mdBox(588,y-22,452,66,sel?'#5ec2ff':row.blindFailure?'#ff5f6d':'#213548',sel?'#142a40':'#0b1623',8,sel?1.6:1);
+  mdTx(cols[0],y+14,row.state.replace('-',' '),'#edf4fa',12.5,650);
+  mdTx(cols[1],y+14,row.coilEnergised?'ON':'OFF',row.coilEnergised?'#8de868':M,12,650);
+  mdTx(cols[2],y+14,row.noClosed?'CLOSED':'OPEN',row.noClosed?'#8de868':'#ffc475',12,650);
+  mdTx(cols[3],y+14,row.blindFailure?'BLIND FAIL!':row.lcpFaultLamp?'FAULT ON':'Healthy',row.blindFailure?'#ff5f6d':row.lcpFaultLamp?'#ffc475':'#8de868',12,700);
+ });
+ $('takeaway').textContent=m.blindFailure?'Active-on-fault wiring hides power loss and broken wires because an unpowered relay stays open and looks healthy!':'Energising the relay when healthy (NO contact R11–R14 closed) ensures any drive fault, broken wire, or loss of mains power opens the circuit and raises the alarm.';
+ metrics([
+  ['Relay scheme',c.relayScheme==='failsafe'?'Energised-healthy (Fail-safe)':'Energised-on-fault'],
+  ['Coil state',m.coilEnergised?'Energised (+24 V)':'De-energised (0 V)'],
+  ['NO contact R11–R14',m.noClosed?'CLOSED':'OPEN'],
+  ['Safety verdict',m.blindFailure?'BLIND FAILURE':'Fail-safe']
+ ]);
+}
+function ciDrawTorqueLatch(c){
+ const sim=ciTorqueLatchSim(c);
+ ciHeader(3,'Live torque warnings vs latched overtorque trips','A live torque comparator clears when motor current drops to 0 A after a trip; latching requires a fault-code latch.');
+ // Top Plot: Motor Torque (%)
+ mdBox(42,92,1016,250,'#2c435a','#101f30',14,1.3);
+ mdTx(64,120,'Motor torque (%) vs time — '+c.loadProfile.toUpperCase()+' profile','#e8f2fa',15.5,600);
+ const gx=110,gy=136,gw=912,gh=168;
+ mdBox(gx,gy,gw,gh,'#263b50','#0b1623',6,1.1);
+ const xT=t=>gx+(t/10)*gw,yP=p=>gy+gh-(maClamp(p,0,180)/180)*gh;
+ [0,60,120,180].forEach(p=>{const y=yP(p);line(gx,y,gx+gw,y,'#1e3144',1);mdTx(gx-10,y+4,p+'%',M,10.5,400,'end');});
+ line(gx,yP(sim.tripPct),gx+gw,yP(sim.tripPct),'#ff5f6d',1.4,'','6 4');
+ mdTx(gx+gw-8,yP(sim.tripPct)-6,'Trip threshold (P525 / P534: 140%)','#ff9ca4',10.5,600,'end');
+ line(gx,yP(sim.warnPct),gx+gw,yP(sim.warnPct),'#ffc475',1.3,'','5 4');
+ mdTx(gx+8,yP(sim.warnPct)+13,'Live warning (P434=4, P435=-130%, P436=10% hyst.)','#ffd99b',10.5,600);
+ let dT='';sim.rows.forEach((r,i)=>{dT+=(i?'L':'M')+xT(r.t).toFixed(1)+','+yP(r.torque).toFixed(1);});
+ path(dT,'#5ec2ff',3);
+ if(c.resetApplied){line(xT(8.0),gy,xT(8.0),gy+gh,'#8de868',1.5,'','4 4');mdTx(xT(8.0)+6,gy+16,'Reset pulse','#8de868',10.5,650);}
+ [0,2,4,6,8,10].forEach(t=>mdTx(xT(t),gy+gh+18,t+' s',M,10.5,400,'middle'));
+
+ // Bottom Plot: Fail-safe NO Relay Contacts (DOUT1 & DOUT2)
+ mdBox(42,358,1016,236,'#2c435a','#101f30',14,1.3);
+ mdTx(64,386,'Relay NO contact states (HIGH = Closed/Healthy, LOW = Open/Alarm)','#e8f2fa',15.5,600);
+ const drawTrace=(yBase,label,col,fn)=>{
+  mdTx(64,yBase+14,label,col,12,650);
+  mdBox(gx,yBase-16,gw,52,'#213548','#0b1623',6,1);
+  let d='';sim.rows.forEach((r,i)=>{const y=fn(r)?yBase-4:yBase+24;d+=(i?'L':'M')+xT(r.t).toFixed(1)+','+y.toFixed(1);});
+  path(d,col,3);
+  mdTx(gx+gw+8,yBase-1,'CLOSED',M,9.5,500);mdTx(gx+gw+8,yBase+26,'OPEN',M,9.5,500);
+ };
+ drawTrace(430,'DOUT1 (R11–R14)','#8de868',r=>r.dout1Closed);
+ drawTrace(514,'DOUT2 (R21–R24)',c.dout2Mode==='live-warning'?'#ffc475':'#c084fc',r=>r.dout2Closed);
+ if(sim.dout2ClearedAtZeroCurrent)mdBadge(460,554,340,26,'Note: Live DOUT2 re-closed once trip cut current to 0 A!','#ffd99b','#2d2010','#ffc475',11,700);
+ else if(sim.dout2LatchedUntilReset)mdBadge(460,554,340,26,'PLC latch keeps DOUT2 open at 0 A until Fault Reset','#d8b4fe','#251436','#c084fc',11,700);
+
+ $('takeaway').textContent=sim.dout2ClearedAtZeroCurrent?'Because P434=4 monitors live motor current, DOUT2 re-closes as soon as an overtorque trip drops motor current to 0 A — use an LCP latch or onboard PLC (P434=40) to latch DOUT2.':sim.dout2LatchedUntilReset?'Evaluating the latched fault register (E012.1 / E012.5) via the onboard PLC keeps DOUT2 open at 0 A until Fault Reset while staying closed for non-torque faults.':'A trip delay (P528) lets short startup breakaway or transient peaks pass without nuisance tripping.';
+ metrics([
+  ['Load profile',c.loadProfile],
+  ['Drive tripped?',sim.everTripped?'Yes (E012.5 / E012.1)':'No (kept running)'],
+  ['DOUT2 mode',c.dout2Mode==='live-warning'?'Live warning (P434=4)':'Fault-latched (P434=40)'],
+  ['At 0 A after trip',sim.dout2LatchedUntilReset?'Latched OPEN until reset':sim.dout2ClearedAtZeroCurrent?'Re-closes (self-clearing)':'Healthy (closed)']
+ ]);
+}
+function ciDrawStartLock(c){
+ const sim=ciStartLockSim(c);
+ ciHeader(4,'Post-reset start-lock (0 → 1 edge vs level enable)','With P428 = 0, resetting a fault while Auto Run is still closed enters Switch-On Inhibit — preventing surprise restarts.');
+ // Left Card: State Machine
+ mdBox(42,94,358,498,'#2c435a','#101f30',14,1.3);
+ mdTx(64,126,'Inverter restart state machine','#e8f2fa',16,600);
+ mdTx(64,148,'P428 = '+(c.autoStartP428?'1 (Auto-start ON)':'0 (Start-lock ON — default)'),c.autoStartP428?'#ff9ca4':'#8de868',12.5,650);
+ const nodes=[
+  [221,210,'READY TO SWITCH ON','#5ec2ff'],
+  [221,304,'RUNNING (MOTOR ON)','#8de868'],
+  [221,398,'FAULT (LATCHED OFF)','#ff5f6d'],
+  [221,492,'SWITCH-ON INHIBIT (S005)','#ffc475']
+ ];
+ nodes.forEach(([x,y,lbl,col])=>{
+  mdBox(78,y-24,286,48,col,'#0b1623',10,1.5);
+  mdTx(x,y+4,lbl,col,12,700,'middle');
+ });
+ line(221,234,221,280,'#8de868',2);mdTx(232,262,'0 → 1 Run edge',M,10.5,500);
+ line(221,328,221,374,'#ff5f6d',2);mdTx(232,356,'Trip occurs',M,10.5,500);
+ line(221,422,221,468,'#ffc475',2);mdTx(232,450,'Reset (DIN1 held = 1)',M,10.5,500);
+ path('M78,492 L58,492 L58,210 L78,210','#5ec2ff',2);
+ mdTx(64,554,'Drop DIN1 → 0 V to clear Switch-On Inhibit,','#cfe0ee',11.5,500);
+ mdTx(64,574,'then apply a fresh 0 → 1 Run edge to start.',M,11.5,400);
+
+ // Right Card: Synchronised 5-Trace Timing Diagram
+ mdBox(424,94,634,498,'#2c435a','#101f30',14,1.3);
+ mdTx(448,126,'Timing diagram (0 … 12 s)','#e8f2fa',16,600);
+ mdTx(448,148,'Fault at 3.0 s  ·  Momentary Reset at 6.0 s'+(c.runBehaviour==='cycled-fresh'?'  ·  DIN1 cycled 8.0→9.5 s':'  ·  Auto DIN1 held HIGH'),M,12,400);
+ const gx=562,gw=466,xT=t=>gx+(t/12)*gw;
+ const traces=[
+  [184,'Auto Run (DIN1)','#5ec2ff',r=>r.runDin],
+  [254,'Reset (DIN4)','#8de868',r=>r.resetPulse],
+  [324,'Healthy (DOUT1)','#34d399',r=>r.healthyRelay],
+  [394,'Switch-On Inhibit','#ffc475',r=>r.inhibit?1:0],
+  [464,'Motor Speed (Hz)',sim.unexpectedRestart?'#ff5f6d':'#a78bfa',r=>r.speed/50]
+ ];
+ traces.forEach(([y,lbl,col,fn])=>{
+  mdTx(444,y+24,lbl,col,11.5,650);
+  mdBox(gx,y,gw,44,'#213548','#0b1623',6,1);
+  let d='';sim.rows.forEach((r,i)=>{const py=y+36-fn(r)*28;d+=(i?'L':'M')+xT(r.t).toFixed(1)+','+py.toFixed(1);});
+  path(d,col,2.8);
+ });
+ [0,3,6,9,12].forEach(t=>mdTx(xT(t),526,t+' s',M,10.5,400,'middle'));
+ const bCol=sim.unexpectedRestart?'#ff5f6d':sim.heldInInhibit?'#ffc475':'#8de868';
+ mdBox(448,540,584,38,bCol,'#0a1420',8,1.5);
+ mdTx(740,564,sim.unexpectedRestart?'HAZARD: P428 = 1 restarted motor immediately on Fault Reset!':sim.heldInInhibit?'SAFE: Fault cleared into Switch-On Inhibit — motor stays stopped until DIN1 cycles 0 → 1':'SAFE: DIN1 dropped to 0 V then gave a fresh 0 → 1 edge — clean restart.',bCol,12,700,'middle');
+
+ $('takeaway').textContent=sim.unexpectedRestart?'Setting P428 = 1 allows an immediate restart the moment Fault Reset is pressed while Auto demand is present — keep P428 = 0 for EN 60204-1 start-lock.':sim.heldInInhibit?'With P428 = 0, resetting a fault while Auto Run is still HIGH clears the fault into Switch-On Inhibit; the motor stays stopped until a fresh 0 → 1 start edge.':'Dropping Run to 0 V clears Switch-On Inhibit so the next 0 → 1 Run edge restarts the drive cleanly.';
+ metrics([
+  ['P428 setting',c.autoStartP428?'1 (Auto-start ON)':'0 (Edge start-lock)'],
+  ['Auto Run DIN1',c.runBehaviour==='held-auto'?'Held HIGH across reset':'Cycled 1 → 0 → 1'],
+  ['Post-reset state',sim.unexpectedRestart?'IMMEDIATE RESTART!':sim.heldInInhibit?'Switch-On Inhibit (0 Hz)':'Clean 0 → 1 restart'],
+  ['EN 60204-1 safety',sim.unexpectedRestart?'Hazard (unexpected start)':'Protected']
+ ]);
+}
+function ciDraw(){
+ const c=ciConfig(settings);
+ maFrame(650);
+ if(c.view==='pelv-isolation')ciDrawPelvIsolation(c);
+ else if(c.view==='failsafe-relays')ciDrawFailSafe(c);
+ else if(c.view==='torque-latch')ciDrawTorqueLatch(c);
+ else ciDrawStartLock(c);
+}
+maRegister(50,{
+ slug:'control-interfacing',
+ nav:'Control I/O & relays',
+ title:'Control I/O interfacing, fail-safe relays & trip-latch logic',
+ sub:'Explore 24 V DC PELV coupling relays (Basis/Closer/Opener), fail-safe energised-healthy wiring, live torque warnings vs latched trips, and post-reset start-lock.',
+ idea:'Safe panel-to-inverter interfacing combines galvanic coupling relays and cable segregation with fail-safe energised-healthy contacts, explicit fault-latching logic, and edge-triggered restart protection.',
+ limit:'Teaching model aligned with NORD BU 0200, TI 275271012, BU 0550 and EN 60204-1. Always verify exact terminal numbers, voltage ratings, and site risk assessments before wiring.',
+ take:'Use isolated coupling relays for > 30 V circuits, energise NO contacts when healthy for fail-safety, and keep P428 = 0 so fault resets require a fresh 0 → 1 start edge.',
+ stage:'wiring',parent:44,related:[44,41,14,36],animate:false,loop:false,
+ controlsTitle:'Explore the concept',
+ controlsNote:'Switch between the four illustrated concepts to see how coupling relays, fail-safe contacts, torque latching and start-lock work.',
+ defaults:{ciView:'pelv-isolation',ciPanelV:110,ciInterfaceMode:'power-relay',ciCableMode:'segregated',ciCableLenM:25,ciRelayScheme:'failsafe',ciPlantState:'healthy',ciLoadProfile:'stall',ciDout2Mode:'live-warning',ciTripDelayS:1.5,ciResetApplied:true,ciAutoStartP428:false,ciRunBehaviour:'held-auto',ciPreset:'general'},
+ controls(){
+  const vWrap=document.createElement('label');vWrap.className='control';
+  vWrap.innerHTML='<span>Concept view</span><select id="setting-ciView">'+ciViews.map(([k,v])=>'<option value="'+k+'"'+(settings.ciView===k?' selected':'')+'>'+maEscape(v)+'</option>').join('')+'</select>';
+  $('controls').appendChild(vWrap);
+  $('setting-ciView').onchange=e=>{settings.ciView=e.target.value;controls();draw();saveExplorer();};
+  if(settings.ciView==='pelv-isolation'){
+   maSelect('ciPanelV','Panel control voltage',[[24,'24 V DC'],[110,'110 V AC (LCP)'],[230,'230 V AC']]);
+   maSelect('ciInterfaceMode','Output interface',[['power-relay','Coupling relay (SK CU4-REL-POW, 8 A / 250 V AC)'],['direct','Direct 24 V DC transistor DOUT']]);
+   maSelect('ciCableMode','Field cable routing',[['segregated','Segregated & screened (≥ 20 cm from > 60 V)'],['shared','Shared unscreened multicore cable']]);
+   maRange('ciCableLenM','Cable run length',5,100,5,' m');
+  }else if(settings.ciView==='failsafe-relays'){
+   maSelect('ciRelayScheme','Relay logic scheme',[['failsafe','Fail-safe: NO contact energised when healthy'],['active-on-fault','Non-fail-safe: NO contact energised on fault']]);
+   maSelect('ciPlantState','Plant condition',[['healthy','Powered & healthy'],['fault','Active drive fault'],['power-loss','Inverter mains power lost'],['wire-break','Broken feedback wire']]);
+  }else if(settings.ciView==='torque-latch'){
+   maSelect('ciLoadProfile','Mechanical load profile',[['stall','Sustained mechanical jam / stall'],['transient','Transient overload (clears)'],['breakaway','Startup breakaway spike + normal run']]);
+   maSelect('ciDout2Mode','DOUT2 output mode',[['live-warning','Live torque warning (P434=4, negative P435)'],['plc-latched','Drive-latched overtorque trip (P434=40 PLC)']]);
+   maRange('ciTripDelayS','Trip delay (P528)',0,3,0.5,' s');
+   maToggle('ciResetApplied','Apply Fault Reset at 8.0 s');
+  }else{
+   maSelect('ciRunBehaviour','LCP Auto Run (DIN1)',[['held-auto','Held HIGH in Auto across fault reset'],['cycled-fresh','Dropped LOW (8.0 s), fresh 0 → 1 start (9.5 s)']]);
+   maToggle('ciAutoStartP428','Enable automatic start (P428 = 1 — hazard)');
+  }
+  const rst=document.createElement('button');rst.type='button';rst.textContent='Reset view defaults';rst.style.marginTop='10px';rst.style.width='100%';
+  rst.onclick=()=>{const cur=settings.ciView;Object.assign(settings,maPages[50].defaults,{ciView:cur});controls();draw();saveExplorer();};
+  $('controls').append(rst);
+ },
+ draw:ciDraw,
+ details:[card('Full guide below the diagram','<p>The complete conceptual reference, Basis/Closer/Opener relay table, live vs latched overtorque comparison, and collapsible 110 V AC LCP worked example appear directly below the illustration.</p>')],
+ sources:'NORD Drivesystems BU 0200 (SK 2xxE), TI 275271012 (SK CU4-REL-POW) & BU 0550 (PLC Functionality); EN 60204-1.'
+});
+const ciTopic=scTopics.find(t=>t.primary===44);
+if(ciTopic){ciTopic.core.push([50,'Control I/O & relays']);ciTopic.pages.push(50);scByPage.set(50,{topic:ciTopic,i:scTopics.indexOf(ciTopic)});}
+scCore.add(50);lessonOrder.push(50);
+scEssential[50]=['ciView','ciPanelV','ciInterfaceMode','ciCableMode','ciCableLenM','ciRelayScheme','ciPlantState','ciLoadProfile','ciDout2Mode','ciTripDelayS','ciResetApplied','ciAutoStartP428','ciRunBehaviour'];
+scCaptions[50]=['How control panels interface with frequency inverters','Switch between PELV coupling relays, fail-safe contacts, torque trip latching, and post-reset start-lock.'];
+const ciGroup=maTopicGroups.find(([,ids])=>ids.includes(44));if(ciGroup)ciGroup[1].push(50);
+const ciJourney=maJourney.find(t=>t.short==='Wiring');
+if(ciJourney){ciJourney.views.push([50,'Control I/O & relays']);maJourneyByPage.set(50,{topic:ciJourney,group:maJourney.indexOf(ciJourney),view:ciJourney.views.findIndex(([n])=>n===50),label:scenes[50].nav});}
+if(Array.isArray(related[44])&&!related[44].includes(50)){related[44].push(50);funnels[44]=related[44];}
+if(Array.isArray(related[41])&&!related[41].includes(50)){related[41].push(50);funnels[41]=related[41];}
+if(Array.isArray(related[14])&&!related[14].includes(50)){related[14].push(50);funnels[14]=related[14];}
+if(Array.isArray(details[44]))details[44].push(card('Continue with control I/O & coupling relays','<p>Explore 24 V DC PELV isolation, coupling relay terminals (Basis, Closer, Opener), fail-safe energised-healthy wiring, torque trip latching, and post-reset start-lock.</p><p><button data-jump="50">Open Control I/O &amp; relays chapter ↗</button></p>'));
+const ciPreviousDraw=draw;
+draw=function(){ciPreviousDraw();const active=chapter===50;document.body.classList.toggle('control-interfacing-page',active);const panel=active?ciMountReading():$('ci-reading');if(panel){panel.hidden=!active;if(active&&!ciReadingMounted){panel.innerHTML=ciReading;ciReadingMounted=true;}}};
+const ciStyle=document.createElement('style');ciStyle.textContent=`
+ .control-interfacing-page #scene{max-height:none!important;min-width:650px}
+ .control-interfacing-page .diagram-viewport{overflow-x:auto}
+ .control-interfacing-page .stage{min-width:0}
+ #ci-reading[hidden]{display:none!important}
+ #ci-reading{margin:24px 0 0;padding:32px clamp(18px,4vw,52px);border:1px solid #2c4257;border-radius:12px;background:#101e2d;color:#b9ccdd;font-size:16px;line-height:1.8}
+ #ci-reading h2{font-size:clamp(24px,3vw,34px);line-height:1.2;font-weight:550;letter-spacing:-.025em;color:#edf4fa;margin:10px 0 20px}
+ #ci-reading h3{font-size:20px;line-height:1.4;color:#e2edf6;margin:30px 0 12px;font-weight:550}
+ #ci-reading p{margin:14px 0;max-width:90ch}#ci-reading b{color:#e1edf5;font-weight:600}
+ #ci-reading .cl-eyebrow{font-size:11px;letter-spacing:.13em;text-transform:uppercase;color:#b7f568}
+ #ci-reading .cl-terms{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px;margin:26px 0 30px;border-top:1px solid #30495e;border-bottom:1px solid #30495e;padding:8px 0 20px}
+ #ci-reading .cl-terms h3{font-size:16px;margin:18px 0 12px}#ci-reading .cl-terms h3 span{display:block;color:#b7f568;font:28px Georgia,serif;margin-bottom:10px}
+ #ci-reading .cl-terms p{font-size:14px;line-height:1.75}
+ #ci-reading ol{padding-left:23px}#ci-reading li{padding-left:6px;margin:10px 0;max-width:90ch}
+ #ci-reading details{margin-top:25px;border-top:1px solid #30495e;padding-top:18px}#ci-reading summary{cursor:pointer;font-size:15px;color:#d9e8f3;font-weight:600}
+ #ci-reading .cl-sources{border-top:1px solid #30495e;padding-top:20px;margin-top:26px;font-size:12px;overflow-wrap:anywhere}
+ #ci-reading a{color:#8bd6ff;text-decoration:underline;text-underline-offset:3px}
+ #ci-reading .cl-next{display:flex;gap:10px;flex-wrap:wrap;margin-top:24px}#ci-reading .cl-next button{font-size:13px;min-height:42px}
+ #ci-reading .cl-table{overflow-x:auto;margin:18px 0}#ci-reading table{border-collapse:collapse;width:100%;font-size:14px;min-width:520px}
+ #ci-reading td,#ci-reading th{padding:13px 14px;border-bottom:1px solid #30495e;text-align:left;vertical-align:top}#ci-reading th{color:#dcebf5;font-weight:550}
+ @media(max-width:720px){#ci-reading{font-size:15px;margin-top:18px}#ci-reading .cl-terms{grid-template-columns:1fr;gap:0}#ci-reading .cl-terms section+section{border-top:1px solid #293e52;padding-top:6px}#ci-reading .cl-terms h3 span{display:inline;font-size:22px;margin-right:12px}}
+ @media print{#ci-reading{background:white;color:#222;border-color:#ccc}#ci-reading h2,#ci-reading h3,#ci-reading b{color:#111}}
+`;document.head.append(ciStyle);
+// END CONTROL INTERFACING LESSON
+
 // FLOW_CORE_BRIDGE
 window.NordFlowCore={
  topics:scTopics,canonical:canonicalLesson,
@@ -12659,7 +13152,7 @@ function configMorph(before){
 // render after all synchronous handlers, including simplified-view overrides.
 function configCapture(event){
  const input=event.target;
- if([43,45,46,49].includes(chapter)||configReduced.matches||!input.closest?.('#controls,#workspace,#layer-controls'))return;
+ if([43,45,46,49,50].includes(chapter)||configReduced.matches||!input.closest?.('#controls,#workspace,#layer-controls'))return;
  if(event.type==='change'&&!input.matches('select,input[type="checkbox"],input[type="radio"]'))return;
  if(event.type==='click'&&!input.closest('button'))return;
  const page=chapter,signature=JSON.stringify(settings),wasPlaying=playing;
